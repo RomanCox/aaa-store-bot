@@ -52,7 +52,6 @@ export async function startUserManagement(bot: TelegramBot, chatId: number) {
     text: USERS_TEXTS.MANAGE_USERS_MESSAGE,
     inlineKeyboard: [
       [{ text: USERS_TEXTS.ADD_USER_BTN, callback_data: CALLBACK_TYPE.ADD_USER }],
-      [{ text: USERS_TEXTS.DELETE_USER_BTN, callback_data: CALLBACK_TYPE.DELETE_USER }],
       [{ text: USERS_TEXTS.EDIT_USER_BTN, callback_data: CALLBACK_TYPE.EDIT_USER }],
       [{ text: USERS_TEXTS.USERS_LIST, callback_data: CALLBACK_TYPE.USERS_LIST }],
     ],
@@ -81,30 +80,6 @@ export async function addUser(bot: TelegramBot, chatId: number) {
   await renderScreen(bot, chatId, {
     section: SECTION.ADMIN_PANEL,
     text: USERS_TEXTS.ENTER_ID_USER_ADD,
-    withBackButton: true,
-  });
-}
-
-export async function deleteUser(bot: TelegramBot, chatId: number) {
-  const state = getChatState(chatId);
-  const mainState = state.sections?.[SECTION.ADMIN_PANEL];
-
-  setChatState(chatId, {
-    mode: "delete_user",
-    section: SECTION.ADMIN_PANEL,
-    sections: {
-      ...state.sections,
-      [SECTION.ADMIN_PANEL]: {
-        flowStep: "delete_user",
-        messageId: mainState?.messageId,
-        users: mainState?.users ?? {},
-      },
-    },
-  });
-
-  await renderScreen(bot, chatId, {
-    section: SECTION.ADMIN_PANEL,
-    text: USERS_TEXTS.ENTER_ID_USER_DELETE,
     withBackButton: true,
   });
 }

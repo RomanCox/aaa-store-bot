@@ -84,3 +84,6 @@ export function updateSectionState<K extends SECTION>(
     },
   });
 }
+export function resetChatState(chatId: number) {
+  chatState.delete(chatId);
+}

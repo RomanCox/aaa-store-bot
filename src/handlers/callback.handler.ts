@@ -12,8 +12,10 @@ import {
 } from "../utils";
 import { handleBack } from "./back.handler";
 import { showAdminHelper, sendHelperTopic } from "../services/helper.service";
-import { addUser, deleteUser, editUser, startUserManagement, startPriceUpload } from "../services/admin.service";
+import { addUser, editUser, startUserManagement, startPriceUpload } from "../services/admin.service";
 import { renderProductsList } from "../render/renderProductsList";
+import { showUserEditor } from "./users/editUser.handler";
+import { clearUserChat } from "../services/chatHistory.service";
 import { showUsersList } from "./users/users.handler";
 import {
   ADMIN_TEXTS,
@@ -26,7 +28,7 @@ import {
   USERS_ERRORS,
   USERS_TEXTS
 } from "../texts";
-import { createUser, getUserRole, isAdmin, isSuperAdmin, updateUserRole } from "../services/users.service";
+import { createUser, getUser, getUserRole, isAdmin, isSuperAdmin, setUserActive, updateUserRole } from "../services/users.service";
 import { addOrder, buildOrderMessage, createOrder } from "../services/orders.service";
 import { orderHandler, ordersHandler } from "./orders.handler";
 import { renderScreen } from "../render/renderScreen";
@@ -59,7 +61,7 @@ const ADMIN_ONLY_ACTIONS = new Set<string>([
 	CALLBACK_TYPE.TODAY_THERE_TOMORROW_HERE_PRICE,
 	CALLBACK_TYPE.MANAGE_USERS,
 	CALLBACK_TYPE.ADD_USER,
-	CALLBACK_TYPE.DELETE_USER,
+	CALLBACK_TYPE.SET_USER_ACTIVE,
 	CALLBACK_TYPE.EDIT_USER,
 	CALLBACK_TYPE.USERS_LIST,
 	CALLBACK_TYPE.ROLE_FOR_NEW_USER,
@@ -76,14 +78,16 @@ export function registerCallbacks(bot: TelegramBot) {
 		const chatId = query.message?.chat.id;
 		const data = query.data;
 
-		if (!chatId || !data) return;
+		if (!chatId || !data || !getUserRole(chatId)) return;
 
 		await bot.answerCallbackQuery(query.id);
+		if (!getUserRole(chatId)) return;
 
 		const parsed = parseCallbackData(data);
 		const {action, params} = parsed;
 
-		if (ADMIN_ONLY_ACTIONS.has(action) && !isAdmin(chatId)) {
+		const adminOnly = ADMIN_ONLY_ACTIONS.has(action);
+		if (adminOnly && !isAdmin(chatId)) {
 			await renderScreen(bot, chatId, {
 				section: SECTION.ADMIN_PANEL,
 				text: USERS_ERRORS.ONLY_ADMIN,
@@ -184,11 +188,6 @@ export function registerCallbacks(bot: TelegramBot) {
 				return;
 			}
 
-			case CALLBACK_TYPE.DELETE_USER: {
-				await deleteUser(bot, chatId);
-				return;
-			}
-
       case CALLBACK_TYPE.EDIT_USER: {
 				await editUser(bot, chatId);
 				return;
@@ -236,45 +235,45 @@ export function registerCallbacks(bot: TelegramBot) {
         return;
       }
 
+      case CALLBACK_TYPE.SET_USER_ACTIVE:
       case CALLBACK_TYPE.NEW_ROLE_FOR_EXIST_USER: {
-        const role = params[0];
-        if (!isAssignableRole(role, isSuperAdmin(chatId))) {
-          await renderScreen(bot, chatId, { section: SECTION.ADMIN_PANEL, text: USERS_ERRORS.ROLE_NOT_ALLOWED });
-          return;
-        }
         const state = getChatState(chatId);
-        const mainState = state.sections?.[SECTION.ADMIN_PANEL];
+        const mainState = state.sections[SECTION.ADMIN_PANEL];
+        const userId = mainState?.users.editingUserId;
+        if (state.section !== SECTION.ADMIN_PANEL || mainState?.flowStep !== "edit_user" ||
+          !userId || userId === chatId) return;
 
-        if (!mainState || mainState.flowStep !== "edit_user" || !mainState.users.editingUserId) {
+        const user = getUser(userId);
+        const superAdmin = isSuperAdmin(chatId);
+        if (!user || !isAssignableRole(user.role, superAdmin)) return;
+
+        const changeAccess = action === CALLBACK_TYPE.SET_USER_ACTIVE;
+        const value = params[0];
+        try {
+          if (changeAccess) {
+            if (params[1] !== String(userId) || (value !== "0" && value !== "1")) return;
+            setUserActive(userId, value === "1");
+          } else {
+            if (!isAssignableRole(value, superAdmin)) {
+              await renderScreen(bot, chatId, {
+                section: SECTION.ADMIN_PANEL, text: USERS_ERRORS.ROLE_NOT_ALLOWED, withBackButton: true,
+              });
+              return;
+            }
+            await updateUserRole(userId, value);
+          }
+        } catch (error) {
+          console.error("Failed to update user", error);
           await renderScreen(bot, chatId, {
-            section: SECTION.ADMIN_PANEL,
-            text: USERS_ERRORS.USER_NOT_CHOOSE_MESSAGE,
+            section: SECTION.ADMIN_PANEL, text: USERS_ERRORS.CANT_EDIT_USER, withBackButton: true,
           });
           return;
         }
 
-        await updateUserRole(mainState.users.editingUserId, role);
-
-        setChatState(chatId, {
-          mode: "idle",
-          sections: {
-            ...state.sections,
-            [SECTION.ADMIN_PANEL]: {
-              ...mainState,
-              users: {
-                ...mainState.users,
-                editingUserId: undefined,
-              },
-            },
-          },
-        });
-
-        await renderScreen(bot, chatId, {
-          section: SECTION.ADMIN_PANEL,
-          text: USERS_TEXTS.ROLE_RENEWED + role,
-          withBackButton: true,
-        });
-
+        setChatState(chatId, { mode: "idle" });
+        const updated = getUser(userId)!;
+        const cleanup = changeAccess && value === "0" ? clearUserChat(bot, userId) : undefined;
+        await Promise.all([showUserEditor(bot, chatId, updated), cleanup]);
         return;
       }
 

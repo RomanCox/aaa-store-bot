@@ -1,9 +1,9 @@
 import TelegramBot from "node-telegram-bot-api";
 import { getUser, isAdmin, isSuperAdmin } from "../../services/users.service";
-import { ROLE_LABELS, USERS_ERRORS, USERS_TEXTS } from "../../texts";
+import { formatUserDetails, ROLE_LABELS, USERS_ERRORS, USERS_TEXTS } from "../../texts";
 import { getChatState, setChatState } from "../../state/chat.state";
-import { CALLBACK_TYPE, SECTION } from "../../types";
-import { getAssignableRoles, buildCallbackData } from "../../utils";
+import { CALLBACK_TYPE, SECTION, User } from "../../types";
+import { getAssignableRoles, buildCallbackData, isAssignableRole } from "../../utils";
 import { renderScreen } from "../../render/renderScreen";
 
 export function editUserRoleKeyboard(isSuperAdmin: boolean) {
@@ -63,10 +63,10 @@ export async function editUserInputHandler(
 
   const user = getUser(userIdToEdit);
 
-  if (!user) {
+  if (!user || !isAssignableRole(user.role, isSuperAdmin(chatId))) {
     await renderScreen(bot, chatId, {
       section: SECTION.ADMIN_PANEL,
-      text: USERS_ERRORS.USER_NOT_FOUND_MESSAGE,
+      text: user ? USERS_ERRORS.ROLE_NOT_ALLOWED : USERS_ERRORS.USER_NOT_FOUND_MESSAGE,
       withBackButton: true,
     });
     return;
@@ -86,12 +86,24 @@ export async function editUserInputHandler(
     },
   });
 
-  const isSuperAdminUser = isSuperAdmin(chatId);
+  await showUserEditor(bot, chatId, user);
+}
+
+export async function showUserEditor(bot: TelegramBot, chatId: number, user: User) {
+  const active = user.active !== false;
 
   await renderScreen(bot, chatId, {
     section: SECTION.ADMIN_PANEL,
-    text: USERS_TEXTS.CHOOSE_ROLE,
-    inlineKeyboard: editUserRoleKeyboard(isSuperAdminUser),
+    text: formatUserDetails(user) + "\n" + USERS_TEXTS.CHOOSE_ROLE,
+    inlineKeyboard: [
+      ...editUserRoleKeyboard(isSuperAdmin(chatId)),
+      [{
+        text: active ? USERS_TEXTS.DEACTIVATE_USER : USERS_TEXTS.ACTIVATE_USER,
+        callback_data: buildCallbackData(CALLBACK_TYPE.SET_USER_ACTIVE, active ? "0" : "1", String(user.id)),
+      }],
+    ],
+    parse_mode: "HTML",
+    disableWebPagePreview: true,
     withBackButton: true,
   });
 }

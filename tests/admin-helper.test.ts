@@ -33,6 +33,7 @@ beforeEach(() => {
   role = "admin";
   sends = []; edits = []; markups = []; callbacks = {};
   mock.method(users, "isAdmin", () => role === "admin" || role === "superadmin");
+  mock.method(users, "getUserRole", () => role);
   mock.method(globalThis, "fetch", async () => { throw new Error("Network forbidden"); });
   mock.method(fs, "writeFileSync", () => { throw new Error("Filesystem writes forbidden"); });
   bot = {
@@ -113,12 +114,12 @@ for (const denied of ["retail", "wholesale", "manager_retail", "manager_wholesal
   role = denied;
   for (const action of [CALLBACK_TYPE.ADMIN_HELPER, `${CALLBACK_TYPE.HELPER_TOPIC}::users`, CALLBACK_TYPE.HELPER_BACK]) await click(action);
   assert.equal(sends.length, 0);
-  assert.equal(edits.length, 3);
+  assert.equal(edits.length, denied ? 3 : 0);
   assert.ok(edits.every(item => item.text === USERS_ERRORS.ONLY_ADMIN));
   assert.equal(markups.length, 0);
   await showAdminHelper(bot, chatId);
   await sendHelperTopic(bot, chatId, "users");
-  assert.equal(edits.length, 3);
+  assert.equal(edits.length, denied ? 3 : 0);
 });
 
 test("unknown topic does not change screen or state", async () => {

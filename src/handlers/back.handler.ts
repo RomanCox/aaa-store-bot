@@ -115,8 +115,7 @@ export async function handleBack(chatId: number) {
   if (
     adminState.flowStep === "users_list" ||
     adminState.flowStep === "add_user" ||
-    adminState.flowStep === "edit_user" ||
-    adminState.flowStep === "delete_user"
+    adminState.flowStep === "edit_user"
   ) {
     setChatState(chatId, {
       mode: "idle",

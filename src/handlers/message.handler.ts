@@ -2,7 +2,6 @@ import TelegramBot from "node-telegram-bot-api";
 import { ADMIN_TEXTS, CART_TEXTS, COMMON_TEXTS, MENU_TEXTS, USERS_ERRORS } from "../texts";
 import { getChatState, setChatState } from "../state/chat.state";
 import { CatalogFlowStep, ProductForCart, SECTION } from "../types";
-import { deleteUserInputHandler } from "./users/deleteUser.handler";
 import { editUserInputHandler } from "./users/editUser.handler";
 import { addUserInputHandler } from "./users/addUser.handler";
 import { editPriceInputHandler } from "./price.handler";
@@ -21,7 +20,7 @@ export function registerMessages(bot: TelegramBot) {
     const chatId = msg.chat.id;
     const text = msg.text;
     const user = getUser(chatId);
-    if (!text || !user) return;
+    if (!text || !user || user.active === false) return;
 
     const state = getChatState(chatId);
 
@@ -174,7 +173,6 @@ export function registerMessages(bot: TelegramBot) {
     // ------------------------
     const modeHandlers: Record<string, (text: string) => Promise<void>> = {
       add_user: async (t) => await addUserInputHandler(bot, chatId, t),
-      delete_user: async (t) => await deleteUserInputHandler(bot, chatId, t),
       edit_user: async (t) => await editUserInputHandler(bot, chatId, t),
 
       edit_rub_to_byn: async (t) => await editPriceInputHandler(bot, chatId, t),
