@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import type { CachedProduct, Order, Rates, User, UserRole } from "../src/types";
+import type { CachedProduct, Order, Rates, User } from "../src/types";
 
 // Не загружаем .env и bootstrap. Все значения фиктивные и живут только в тестовом процессе.
 for (const key of ["RETAIL_MANAGER_URL", "WHOLESALE_MANAGER_URL", "GOOGLE_APPLICATION_CREDENTIALS", "SPREADSHEET_CONFIG_ID", "SPREADSHEET_WAREHOUSE_ID"]) {

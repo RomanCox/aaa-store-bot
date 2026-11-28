@@ -75,7 +75,7 @@ export function formatUserDetails(user: User): string {
   const link = user.username && /^[A-Za-z0-9_]+$/.test(user.username)
     ? `https://t.me/${user.username}`
     : `tg://user?id=${user.id}`;
-  const status = user.active === false ? USERS_TEXTS.INACTIVE : USERS_TEXTS.ACTIVE;
+  const status = !user.active ? USERS_TEXTS.INACTIVE : USERS_TEXTS.ACTIVE;
   return `🆔 <a href="${link}">${user.id}</a>
 🔐 ${ROLE_LABELS[user.role]}
 Доступ: <b>${status}</b>
