@@ -10,6 +10,7 @@ interface RenderOptions<K extends SECTION> {
   inlineKeyboard?: TelegramBot.InlineKeyboardButton[][];
   parse_mode?: TelegramBot.ParseMode;
   withBackButton?: boolean;
+  disableWebPagePreview?: boolean;
 }
 
 export async function renderScreen<K extends SECTION>(
@@ -42,6 +43,7 @@ export async function renderScreen<K extends SECTION>(
     // создаем новое сообщение каталога
     const newMessage = await bot.sendMessage(chatId, options.text, {
       parse_mode: options.parse_mode,
+      disable_web_page_preview: options.disableWebPagePreview,
       reply_markup: { inline_keyboard: keyboard },
     });
 
@@ -58,6 +60,7 @@ export async function renderScreen<K extends SECTION>(
     if (!sectionMessageId) {
       const newMessage = await bot.sendMessage(chatId, options.text, {
         parse_mode: options.parse_mode,
+        disable_web_page_preview: options.disableWebPagePreview,
         reply_markup: {inline_keyboard: keyboard},
       });
 
@@ -86,6 +89,7 @@ export async function renderScreen<K extends SECTION>(
             chat_id: chatId,
             message_id: sectionMessageId,
             parse_mode: options.parse_mode,
+            disable_web_page_preview: options.disableWebPagePreview,
             reply_markup: {inline_keyboard: keyboard},
           });
         } catch (e: any) {
@@ -108,6 +112,7 @@ export async function renderScreen<K extends SECTION>(
       else {
         const newMessage = await bot.sendMessage(chatId, options.text, {
           parse_mode: options.parse_mode,
+          disable_web_page_preview: options.disableWebPagePreview,
           reply_markup: {inline_keyboard: keyboard},
         });
 
@@ -127,6 +132,7 @@ export async function renderScreen<K extends SECTION>(
     else {
       const newMessage = await bot.sendMessage(chatId, options.text, {
         parse_mode: options.parse_mode,
+        disable_web_page_preview: options.disableWebPagePreview,
         reply_markup: {inline_keyboard: keyboard},
       });
 

@@ -1,4 +1,5 @@
 import TelegramBot from "node-telegram-bot-api";
+import { trackChatMessages } from "./services/chatHistory.service";
 
 export async function createBot() {
   if (!process.env.TELEGRAM_BOT_TOKEN) {
@@ -14,6 +15,7 @@ export async function createBot() {
 	// либо ловит конфликт 409, либо обрабатывает устаревшие апдейты.
 	await (bot as any).deleteWebHook({ drop_pending_updates: true });
 
+	trackChatMessages(bot);
 	await bot.startPolling();
 
 	return bot;

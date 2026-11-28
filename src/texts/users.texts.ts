@@ -1,4 +1,4 @@
-import { UserRole } from "../types";
+import { User, UserRole } from "../types";
 
 export const USERS_ERRORS = {
 	FAILED_LOAD: "Failed to load users.json",
@@ -9,9 +9,7 @@ export const USERS_ERRORS = {
   ID_NUMBER: "❌ ID должен быть числом",
 	ADD_MYSELF: "❌ Нельзя добавить самого себя",
 	USER_EXIST: "❌ Пользователь с таким ID уже есть",
-  DELETE_MYSELF: "❌ Нельзя удалить самого себя",
-  CANT_DELETE_USER: "❌ Не удалось удалить пользователя",
-  CANT_EDIT_USER: "❌ Не удалось обновить роль пользователя",
+  CANT_EDIT_USER: "❌ Не удалось сохранить изменения пользователя",
   EDIT_MYSELF: "❌ Нельзя редактировать самого себя",
   ONLY_ADMIN: "❌ Только администратор может редактировать пользователей",
   ROLE_NOT_ALLOWED: "❌ Эта роль недоступна для назначения",
@@ -20,19 +18,32 @@ export const USERS_ERRORS = {
 export const USERS_TEXTS = {
   MANAGE_USERS_MESSAGE: "👨‍💼 *Управление пользователями*\n\nВыберите действие:",
   ADD_USER_BTN: "➕ Добавить пользователя",
-  DELETE_USER_BTN: "➖ Удалить пользователя",
+  ACTIVATE_USER: "✅ Активировать",
+  DEACTIVATE_USER: "🚫 Деактивировать",
+  ACTIVE: "Активный",
+  INACTIVE: "Деактивирован",
   EDIT_USER_BTN: "🤖🔧Редактировать пользователя",
   USERS_LIST: "📋 Список пользователей",
   ENTER_ID_USER_ADD: "🆔 Введи ID пользователя, которого нужно добавить:",
-  ENTER_ID_USER_DELETE: "🗑 Введи ID пользователя, которого нужно удалить:",
   ADD_SUCCESSFUL: "✅ Пользователь успешно добавлен",
-  DELETE_SUCCESSFUL: "✅ Пользователь успешно удалён",
   ENTER_ID_USER_EDIT: "👤 Введи ID пользователя, которого нужно отредактировать:",
 	CHOOSE_ROLE: "🔧 Выбери новую роль для пользователя:",
-	ROLE_RENEWED: "✅ Роль пользователя обновлена: ",
   USER_LIST_EMPTY: "Список пользователей пуст.",
-  USER: "👤 Пользователь:\n",
 };
+
+export function formatUserDates(createdAt?: string, updatedAt?: string): string {
+  const lines: string[] = [];
+  for (const [label, value] of [["Добавлен", createdAt], ["Отредактирован", updatedAt]] as const) {
+    const time = Date.parse(value ?? "");
+    if (Number.isFinite(time)) {
+      const date = new Date(time).toLocaleDateString("ru-RU", { timeZone: "Europe/Minsk" });
+      lines.push(`${label} ${date}\n`);
+    } else if (label === "Добавлен") {
+      lines.push("Дата добавления неизвестна\n");
+    }
+  }
+  return lines.join("");
+}
 
 export const ROLE_LABELS: Record<UserRole, string> = {
 	retail: "🛒 Розничный клиент",
@@ -42,3 +53,15 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 	admin: "🛠 Админ",
 	superadmin: "👑 Суперадмин",
 };
+
+export function formatUserDetails(user: User): string {
+  const link = user.username && /^[A-Za-z0-9_]+$/.test(user.username)
+    ? `https://t.me/${user.username}`
+    : `tg://user?id=${user.id}`;
+  const status = user.active === false ? USERS_TEXTS.INACTIVE : USERS_TEXTS.ACTIVE;
+  return `🆔 <a href="${link}">${user.id}</a>
+🔐 ${ROLE_LABELS[user.role]}
+Доступ: <b>${status}</b>
+`
+    + formatUserDates(user.createdAt, user.updatedAt);
+}

@@ -14,7 +14,6 @@ export type AdminPanelFlowStep =
 	| "manage_users"
 	| "users_list"
 	| "add_user"
-	| "delete_user"
 	| "edit_user";
 
 export type CatalogFlowStep =

@@ -61,9 +61,8 @@ export function registerDocumentHandler(bot: TelegramBot) {
 
 		const userId = query.from.id;
 		const chatId = query.chat.id;
-		const state = getChatState(userId);
-
 		if (!isAdmin(chatId)) return;
+		const state = getChatState(userId);
 
 		if (state.mode !== "upload_xlsx") {
       await renderScreen(bot, query.chat.id, { section: SECTION.ADMIN_PANEL, text: ADMIN_TEXTS.DONT_WAITING_FILE });

@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import type { CachedProduct, Order, Rates, UserRole } from "../src/types";
+import type { CachedProduct, Order, Rates, User, UserRole } from "../src/types";
 
 // Не загружаем .env и bootstrap. Все значения фиктивные и живут только в тестовом процессе.
 for (const key of ["RETAIL_MANAGER_URL", "WHOLESALE_MANAGER_URL", "GOOGLE_APPLICATION_CREDENTIALS", "SPREADSHEET_CONFIG_ID", "SPREADSHEET_WAREHOUSE_ID"]) {
@@ -612,17 +612,187 @@ for (const role of ["retail", "wholesale", "manager_retail", "manager_wholesale"
   });
 }
 
-function loadTestUsers(list: { id: number; role: UserRole }[]) {
+type UserFixture = Pick<User, "id" | "role"> & Partial<User>;
+
+function loadTestUsers(list: UserFixture[], migrateAt?: number) {
   const exists = mock.method(fs, "existsSync", () => true);
-  const read = mock.method(fs, "readFileSync", () => JSON.stringify(list));
-  users.loadUsers();
-  read.mock.restore();
-  exists.mock.restore();
+  const records = migrateAt === undefined
+    ? list.map(user => ({ active: true, createdAt: new Date().toISOString(), ...user }))
+    : list;
+  const read = mock.method(fs, "readFileSync", () => JSON.stringify(records));
+  try {
+    users.loadUsers(migrateAt);
+  } finally {
+    read.mock.restore();
+    exists.mock.restore();
+  }
 }
 
 function lastArgs(spy: any): any[] {
   return spy.mock.calls[spy.mock.calls.length - 1].arguments;
 }
+
+test("loading legacy users persists missing creation dates and access flags once", () => {
+  const now = Date.parse("2026-11-22T10:00:00.000Z");
+  const createdAt = "2026-10-02T00:00:00.000Z";
+  loadTestUsers([{ id: 20, role: "wholesale" }, { id: 21, role: "retail", active: false, createdAt }], now);
+
+  const saved = lastArgs(saveWarehouseFile)[1] as User[];
+  const expected: User[] = [
+    { id: 20, role: "wholesale", active: true, createdAt: new Date(now).toISOString() },
+    { id: 21, role: "retail", active: false, createdAt },
+  ];
+  assert.deepEqual(saved, expected);
+  loadTestUsers(saved, now + 86_400_000);
+  assert.deepEqual(users.getAllUsers(), saved);
+  assert.equal(saveWarehouseFile.mock.callCount(), 1);
+});
+
+test("inactivity applies only to wholesale users and uses recent orders and creation dates", () => {
+  const now = Date.parse("2026-11-01T00:00:00.000Z");
+  const createdAt = "2026-10-02T00:00:00.000Z";
+  loadTestUsers([
+    { id: 20, role: "wholesale", createdAt },
+    { id: 21, role: "wholesale", createdAt },
+    { id: 22, role: "manager_wholesale", createdAt },
+    { id: 23, role: "superadmin", createdAt },
+    { id: 24, role: "wholesale", createdAt, active: false },
+    { id: 25, role: "wholesale", createdAt: "2026-10-02T00:00:00.001Z" },
+    { id: 26, role: "wholesale", createdAt },
+    { id: 27, role: "retail", createdAt },
+    { id: 28, role: "manager_retail", createdAt },
+    { id: 29, role: "admin", createdAt },
+  ]);
+  const orders = [
+    { userId: 21, createdAt: "2026-10-31T00:00:00.000Z" },
+    { userId: 26, createdAt: "2026-10-01T00:00:00.000Z" },
+  ];
+  assert.deepEqual(users.deactivateInactiveWholesaleUsers(orders, now - 1), []);
+  saveWarehouseFile.mock.mockImplementationOnce(() => { throw new Error("disk full"); });
+  assert.throws(() => users.deactivateInactiveWholesaleUsers(orders, now), /disk full/);
+  assert.equal(actualUsers.getUserRole(20), "wholesale");
+
+  assert.deepEqual(users.deactivateInactiveWholesaleUsers(orders, now), [20, 26]);
+  assert.equal(actualUsers.getUser(20)?.active, false);
+  assert.equal(actualUsers.getUser(20)?.updatedAt, new Date(now).toISOString());
+  assert.equal(actualUsers.getUserRole(20), undefined);
+  assert.equal(actualUsers.getUserRole(21), "wholesale");
+  assert.equal(actualUsers.getUser(24)?.updatedAt, undefined);
+  for (const id of [22, 23, 27, 28, 29]) {
+    assert.equal(actualUsers.getUser(id)?.active, true);
+    assert.equal(actualUsers.getUser(id)?.updatedAt, undefined);
+  }
+  assert.deepEqual(users.getAllUsers().map(user => user.id), [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+  assert.deepEqual(lastArgs(saveWarehouseFile)[1], users.getAllUsers());
+  assert.deepEqual(users.deactivateInactiveWholesaleUsers(orders, now), []);
+  assert.equal(saveWarehouseFile.mock.callCount(), 2);
+});
+
+test("new users are active and role edits persist an update timestamp", async () => {
+  const before = Date.now();
+  await users.createUser({ id: 20, role: "retail" });
+  const created = actualUsers.getUser(20)!;
+  assert.ok(Date.parse(created.createdAt) >= before);
+  assert.equal(created.active, true);
+  assert.equal(created.updatedAt, undefined);
+  await users.updateUserRole(20, "wholesale");
+  const updated = actualUsers.getUser(20)!;
+  assert.equal(updated.createdAt, created.createdAt);
+  assert.ok(Date.parse(updated.updatedAt!) >= before);
+  loadTestUsers(lastArgs(saveWarehouseFile)[1]);
+  assert.deepEqual(actualUsers.getUser(20), updated);
+});
+
+test("user list renders direct Telegram links without a callback", async () => {
+  loadTestUsers([{ id: 20, role: "retail" }, { id: 21, role: "retail", username: "customer_21" }]);
+  const { showUsersList } = require("../src/handlers/users/users.handler") as typeof import("../src/handlers/users/users.handler");
+  setChatState(10, { sections: { [SECTION.ADMIN_PANEL]: { flowStep: "manage_users", users: { page: 1 } } } });
+  await showUsersList(bot, 10);
+  const [, , screen] = lastArgs(screens.renderScreen);
+  assert.match(screen.text, /<a href="tg:\/\/user\?id=20">20<\/a>/);
+  assert.match(screen.text, /<a href="https:\/\/t\.me\/customer_21">21<\/a>/);
+  assert.equal(screen.parse_mode, "HTML");
+});
+
+test("admin can deactivate and reactivate a user without losing their role or creation date", async () => {
+  const createdAt = "2026-10-02T00:00:00.000Z";
+  loadTestUsers([{ id: 10, role: "admin" }, { id: 20, role: "retail", createdAt }]);
+  mock.method(users, "getUser", actualUsers.getUser);
+  await adminService.editUser(bot, 10);
+  await editUsers.editUserInputHandler(bot, 10, "20");
+  registerCallbacks(bot);
+
+  const setAccess = (value: string) => handlers.callback_query({
+    id: "q",
+    data: `${CALLBACK_TYPE.SET_USER_ACTIVE}::${value}::20`,
+    from: { id: 10 },
+    message: { chat: { id: 10 } },
+  });
+
+  const now = Math.floor(Date.now() / 1000);
+  const readHistory = mock.method(fs, "readFileSync", () => JSON.stringify([
+    [501, now - 10],
+    [502, now - 49 * 60 * 60],
+  ]));
+  const deleted: number[][] = [];
+  mock.method(bot, "deleteMessage", async (chatId: number, messageId: number) => {
+    deleted.push([chatId, messageId]);
+    return true;
+  });
+  try {
+    await setAccess("0");
+  } finally {
+    readHistory.mock.restore();
+  }
+  const inactive = actualUsers.getUser(20)!;
+  assert.equal(inactive.active, false);
+  assert.equal(inactive.role, "retail");
+  assert.equal(inactive.createdAt, createdAt);
+  assert.ok(Number.isFinite(Date.parse(inactive.updatedAt!)));
+  assert.equal(actualUsers.getUserRole(20), undefined);
+  assert.deepEqual(deleted, [[20, 501]]);
+  const savedUsers = saveWarehouseFile.mock.calls.find((call: any) =>
+    call.arguments[1].some((user: User) => user.id === 20));
+  loadTestUsers(savedUsers.arguments[1]);
+  assert.equal(actualUsers.getUserRole(20), undefined);
+
+  await setAccess("1");
+  assert.equal(actualUsers.getUser(20)?.active, true);
+  assert.equal(actualUsers.getUserRole(20), "retail");
+});
+
+test("a deactivated user cannot submit an order through an old button", async () => {
+  loadTestUsers([{ id: 10, role: "wholesale", active: false }]);
+  mock.method(users, "getUserRole", actualUsers.getUserRole);
+  const workingHours = require("../src/utils/workingHours") as typeof import("../src/utils/workingHours");
+  const guardWorkingHours = mock.method(workingHours, "guardWorkingHours", async () => {});
+  registerCallbacks(bot);
+  await handlers.callback_query({ id: "q", data: CALLBACK_TYPE.SUBMIT_ORDER, from: { id: 10 }, message: { chat: { id: 10 } } });
+  assert.equal(guardWorkingHours.mock.callCount(), 0);
+});
+
+test("inactive and unknown users receive no reply to start, text or documents", async () => {
+  loadTestUsers([{ id: 20, role: "admin", active: false }]);
+  mock.method(users, "getUser", actualUsers.getUser);
+  mock.method(users, "isAdmin", actualUsers.isAdmin);
+  const { registerStart } = require("../src/handlers/start.handler") as typeof import("../src/handlers/start.handler");
+  const { registerDocumentHandler } = require("../src/handlers/document.handler") as typeof import("../src/handlers/document.handler");
+  let onStart!: (message: any) => Promise<void>;
+  bot.onText = (_pattern: RegExp, handler: typeof onStart) => { onStart = handler; };
+  registerStart(bot);
+  registerMessages(bot);
+  registerDocumentHandler(bot);
+
+  for (const id of [20, 30]) {
+    const message = { chat: { id }, from: { id }, date: Math.floor(Date.now() / 1000) };
+    await onStart({ ...message, text: "/start" });
+    await handlers.message({ ...message, text: MENU_TEXTS.CATALOG });
+    await handlers.document({ ...message, document: { file_id: "file" } });
+  }
+  assert.deepEqual(messages, []);
+  assert.equal((screens.renderScreen as any).mock.callCount(), 0);
+  assert.equal((rendering.renderFlow as any).mock.callCount(), 0);
+});
 
 for (const superAdmin of [false, true]) {
   test(`manager roles are offered by add/edit keyboards for ${superAdmin ? "superadmin" : "admin"}`, () => {
@@ -708,7 +878,7 @@ for (const role of ["manager_retail", "manager_wholesale"] as const) {
     assert.equal(getChatState(10).sections.cart?.currentOrder?.[0].price, "123");
   });
   test(`${role} inherits manager contact link and has a readable order label`, async () => {
-    mock.method(users, "getUser", () => ({ id: 10, role }));
+    mock.method(users, "getUser", () => ({ id: 10, role, active: true, createdAt: new Date().toISOString() }));
     mock.method(users, "getUserRole", () => role);
     const send = mock.method(bot, "sendMessage", async () => ({}));
     registerMessages(bot);

@@ -4,7 +4,7 @@ import { paginate, paginationKeyboard } from "../../utils";
 import { getChatState, setChatState } from "../../state/chat.state";
 import { CALLBACK_TYPE, SECTION } from "../../types";
 import { renderScreen } from "../../render/renderScreen";
-import { USERS_TEXTS } from "../../texts";
+import { formatUserDetails, USERS_TEXTS } from "../../texts";
 import { USERS_PER_PAGE } from "../../constants";
 
 export async function showUsersList(
@@ -60,12 +60,7 @@ export async function showUsersList(
   const text =
     `<b>${USERS_TEXTS.USERS_LIST}</b>\n\n` +
     items
-      .map(
-        (user) =>
-          USERS_TEXTS.USER +
-          `🆔 <code>${user.id}</code>\n` +
-          `🔐 <b>${user.role}</b>\n`
-      )
+      .map(formatUserDetails)
       .join("\n");
 
   await renderScreen(bot, chatId, {
@@ -73,6 +68,7 @@ export async function showUsersList(
     text,
     inlineKeyboard: paginationKeyboard(currentPage, totalPages, CALLBACK_TYPE.USERS_LIST),
     parse_mode: "HTML",
+    disableWebPagePreview: true,
     withBackButton: true,
   });
 }

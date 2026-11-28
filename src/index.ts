@@ -1,13 +1,15 @@
 import "dotenv/config";
 import fs from "fs";
+import cron from "node-cron";
 import { createBot } from "./bot";
-import { loadUsers } from "./services/users.service";
+import { loadUsers, deactivateInactiveWholesaleUsers } from "./services/users.service";
+import { clearUserChat } from "./services/chatHistory.service";
 import { registerStart } from "./handlers/start.handler";
 import { registerCallbacks } from "./handlers/callback.handler";
 import { registerMessages } from "./handlers/message.handler";
 import { registerDocumentHandler } from "./handlers/document.handler";
 import { loadPriceFormation, loadRates } from "./services/price.service";
-import { loadOrdersFromFile } from "./services/orders.service";
+import { getOrdersForAdmin, loadOrdersFromFile } from "./services/orders.service";
 import { loadBrandsFromFile } from "./services/brands.service";
 import { cleanOldFiles } from "./utils";
 import { TIME_LIMIT_DELETING_OLD_FILES, TMP_PATH } from "./constants";
@@ -19,14 +21,13 @@ import { loadWarehouseFromFile } from "./services/warehouse.service";
 
 async function bootstrap() {
   loadColorsFromFile();
+  loadUsers();
 	const bot = await createBot();
-
-	loadUsers();
   loadProductCache();
   loadCatalog();
   loadRates();
 	loadPriceFormation();
-  loadOrdersFromFile();
+  const ordersLoaded = loadOrdersFromFile();
   loadBrandsFromFile();
   loadWarehouseFromFile();
 
@@ -42,6 +43,19 @@ async function bootstrap() {
   }
 
   await cleanOldFiles(TMP_PATH, 10, '.xlsx');
+
+  if (ordersLoaded) {
+    const cleanupInactiveWholesaleUsers = async () => {
+      try {
+        for (const userId of deactivateInactiveWholesaleUsers(getOrdersForAdmin())) {
+          await clearUserChat(bot, userId);
+        }
+      } catch (error) {
+        console.error("Failed to deactivate inactive wholesale users", error);
+      }
+    };
+    cron.schedule("0 8 * * *", cleanupInactiveWholesaleUsers, { timezone: "Europe/Minsk" });
+  }
 
   setInterval(() => {
     cleanOldFiles(TMP_PATH, 10, '.xlsx').catch(console.error);

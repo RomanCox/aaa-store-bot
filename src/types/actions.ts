@@ -7,7 +7,7 @@ export enum CALLBACK_TYPE {
   TODAY_THERE_TOMORROW_HERE_PRICE = "upload_today_there_tomorrow_here_price",
   MANAGE_USERS = "manage_users",
 	ADD_USER = "add_user",
-	DELETE_USER = "delete_user",
+	SET_USER_ACTIVE = "set_user_active",
   EDIT_USER = "edit_user",
 	ROLE_FOR_NEW_USER = "role_for_new_user",
 	NEW_ROLE_FOR_EXIST_USER = "new_role_for_exist_user",

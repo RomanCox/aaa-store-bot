@@ -11,14 +11,20 @@ export let orders: Order[] = [];
 export function loadOrdersFromFile() {
   if (!fs.existsSync(ORDERS_PATH)) {
     orders = [];
-    return;
+    return true;
   }
 
   try {
-    orders = JSON.parse(fs.readFileSync(ORDERS_PATH, "utf-8"));
+    const stored = JSON.parse(fs.readFileSync(ORDERS_PATH, "utf-8"));
+    if (!Array.isArray(stored) || stored.some(order => !Number.isSafeInteger(order?.userId))) {
+      throw new Error("Invalid order history");
+    }
+    orders = stored;
+    return true;
   } catch (e) {
     console.error("❌ Ошибка чтения orders.json", e);
     orders = [];
+    return false;
   }
 }
 
