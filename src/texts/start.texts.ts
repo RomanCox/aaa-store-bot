@@ -3,7 +3,7 @@ export const START_TEXTS = {
 };
 
 export function getWelcomeText(
-	name: string,
+	name = "друг",
 	isAdmin: boolean,
 ): string {
 	if (isAdmin) {

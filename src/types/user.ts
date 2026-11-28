@@ -5,7 +5,6 @@ export interface User {
 	id: number;
 	role: UserRole;
   active: boolean;
-  username?: string;
   createdAt: string;
   updatedAt?: string;
 }

@@ -612,7 +612,7 @@ for (const role of ["retail", "wholesale", "manager_retail", "manager_wholesale"
   });
 }
 
-type UserFixture = Pick<User, "id" | "role"> & Partial<User>;
+type UserFixture = Pick<User, "id" | "role"> & Partial<User> & { username?: string };
 
 function loadTestUsers(list: UserFixture[], migrateAt?: number) {
   const exists = mock.method(fs, "existsSync", () => true);
@@ -632,10 +632,13 @@ function lastArgs(spy: any): any[] {
   return spy.mock.calls[spy.mock.calls.length - 1].arguments;
 }
 
-test("loading legacy users persists missing creation dates and access flags once", () => {
+test("loading legacy users removes usernames and fills missing dates and access flags once", () => {
   const now = Date.parse("2026-11-22T10:00:00.000Z");
   const createdAt = "2026-10-02T00:00:00.000Z";
-  loadTestUsers([{ id: 20, role: "wholesale" }, { id: 21, role: "retail", active: false, createdAt }], now);
+  loadTestUsers([
+    { id: 20, role: "wholesale" },
+    { id: 21, role: "retail", active: false, createdAt, username: "legacy_customer" },
+  ], now);
 
   const saved = lastArgs(saveWarehouseFile)[1] as User[];
   const expected: User[] = [
@@ -703,12 +706,13 @@ test("new users are active and role edits persist an update timestamp", async ()
   assert.deepEqual(actualUsers.getUser(20), updated);
 });
 
-test("user list renders Telegram links and the latest order by creation time", async () => {
-  loadTestUsers([{ id: 20, role: "retail" }, { id: 21, role: "retail", username: "customer_21" }]);
+test("user list renders copyable IDs and the latest order by creation time", async () => {
+  loadTestUsers([{ id: 20, role: "retail" }, { id: 21, role: "retail" }]);
   const { showUsersList } = require("../src/handlers/users/users.handler") as typeof import("../src/handlers/users/users.handler");
   setChatState(10, { sections: { [SECTION.ADMIN_PANEL]: { flowStep: "manage_users", users: { page: 1 } } } });
-  const user = { id: 20, first_name: "Customer", is_bot: false };
+  const user = { id: 20, first_name: "Customer", is_bot: false, username: "customer_20" };
   const order = orders.createOrder(user, []);
+  assert.ok(!("username" in order));
   const originalCount = orders.orders.length;
   orders.orders.push(
     { ...order, id: "latest", createdAt: "2026-11-26T22:10:00Z" },
@@ -721,11 +725,12 @@ test("user list renders Telegram links and the latest order by creation time", a
     orders.orders.length = originalCount;
   }
   const [, , screen] = lastArgs(screens.renderScreen);
-  assert.match(screen.text, /<a href="tg:\/\/user\?id=20">20<\/a>/);
-  assert.match(screen.text, /<a href="https:\/\/t\.me\/customer_21">21<\/a>/);
+  assert.ok(screen.text.includes("<code>20</code>"));
+  assert.ok(screen.text.includes("<code>21</code>"));
+  assert.ok(!screen.text.includes("<a "));
   assert.equal(screen.parse_mode, "HTML");
   const [withOrder, withoutOrder] = screen.text.split(/\n(?=🆔)/).slice(-2);
-  assert.ok(withOrder.includes(`${USERS_TEXTS.LAST_ORDER}: 27.11.2026, 01:10 · #latest`));
+  assert.ok(withOrder.includes(`${USERS_TEXTS.LAST_ORDER} 27.11.2026, 01:10 · <code>#latest</code>`));
   assert.ok(withoutOrder.includes(USERS_TEXTS.NO_ORDERS));
 });
 

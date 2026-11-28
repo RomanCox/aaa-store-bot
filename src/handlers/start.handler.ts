@@ -15,14 +15,9 @@ export function registerStart(bot: TelegramBot) {
     const now = Math.floor(Date.now() / 1000);
     if (msg.date < now - 5) return;
 
-    const userName =
-      msg.from?.username ||
-      msg.from?.first_name ||
-      "друг";
-
     setChatState(chatId, { mode: "idle" });
 
-    const welcomeText = getWelcomeText(userName, isAdmin(chatId));
+    const welcomeText = getWelcomeText(msg.from?.first_name, isAdmin(chatId));
 
     await bot.sendMessage(
       chatId,

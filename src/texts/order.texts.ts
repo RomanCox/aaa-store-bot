@@ -1,3 +1,7 @@
+export function formatOrderCustomer(userId: number): string {
+  return `\n👤 Клиент: <code>${userId}</code>\n`;
+}
+
 export const ORDER_TEXTS = {
   CHOOSE_ORDER: "Выберите заказ:",
   NO_ORDERS: "У вас пока нет заказов",

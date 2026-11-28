@@ -11,7 +11,8 @@ import { writeJsonFileAtomic } from "../utils";
 let users = new Map<number, User>();
 const ORDER_INACTIVITY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
-type StoredUser = Omit<User, "active" | "createdAt"> & Partial<Pick<User, "active" | "createdAt">>;
+type StoredUser = Omit<User, "active" | "createdAt"> &
+	Partial<Pick<User, "active" | "createdAt">> & { username?: unknown };
 
 export function loadUsers(now = Date.now()) {
 	if (!fs.existsSync(USERS_PATH)) {
@@ -33,12 +34,13 @@ export function loadUsers(now = Date.now()) {
 
 	const next = new Map<number, User>();
 	let changed = false;
-	for (const user of raw) {
+	for (const stored of raw) {
+		const { username: _legacyUsername, ...user } = stored;
 		const active = typeof user.active === "boolean" ? user.active : true;
 		const createdAt = user.createdAt && Number.isFinite(Date.parse(user.createdAt))
 			? user.createdAt
 			: new Date(now).toISOString();
-		changed ||= active !== user.active || createdAt !== user.createdAt;
+		changed ||= "username" in stored || active !== user.active || createdAt !== user.createdAt;
 		next.set(user.id, { ...user, active, createdAt });
 	}
 	if (changed) persist(next);
@@ -57,13 +59,13 @@ export function getAllUsers(): User[] {
 	return Array.from(users.values());
 }
 
-export async function createUser(user: Pick<User, "id" | "role" | "username">) {
-	if (users.has(user.id)) {
+export async function createUser({ id, role }: Pick<User, "id" | "role">) {
+	if (users.has(id)) {
 		throw new Error(USERS_ERRORS.USER_EXIST);
 	}
 
 	const next = new Map(users);
-	next.set(user.id, { ...user, active: true, createdAt: new Date().toISOString() });
+	next.set(id, { id, role, active: true, createdAt: new Date().toISOString() });
 	persist(next);
 }
 

@@ -30,7 +30,7 @@ export const USERS_TEXTS = {
   ENTER_ID_USER_EDIT: "👤 Введи ID пользователя, которого нужно отредактировать:",
 	CHOOSE_ROLE: "🔧 Выбери новую роль для пользователя:",
   USER_LIST_EMPTY: "Список пользователей пуст.",
-  LAST_ORDER: "Последний заказ",
+  LAST_ORDER: "Последний заказ:",
   NO_ORDERS: "Заказов нет",
 };
 
@@ -45,7 +45,7 @@ export function formatUserLastOrder(order?: Pick<Order, "id" | "createdAt">): st
     hour: "2-digit",
     minute: "2-digit",
   });
-  return `${USERS_TEXTS.LAST_ORDER}: ${date} · #${escapeHtml(String(order.id))}\n`;
+  return `${USERS_TEXTS.LAST_ORDER} ${date} · <code>#${escapeHtml(String(order.id))}</code>\n`;
 }
 
 export function formatUserDates(createdAt?: string, updatedAt?: string): string {
@@ -72,11 +72,8 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export function formatUserDetails(user: User): string {
-  const link = user.username && /^[A-Za-z0-9_]+$/.test(user.username)
-    ? `https://t.me/${user.username}`
-    : `tg://user?id=${user.id}`;
   const status = !user.active ? USERS_TEXTS.INACTIVE : USERS_TEXTS.ACTIVE;
-  return `🆔 <a href="${link}">${user.id}</a>
+  return `🆔 <code>${user.id}</code>
 🔐 ${ROLE_LABELS[user.role]}
 Доступ: <b>${status}</b>
 `

@@ -2,7 +2,7 @@ import TelegramBot from "node-telegram-bot-api";
 import { Order, ProductForCart } from "../types";
 import fs from "fs";
 import { ORDERS_PATH } from "../constants";
-import { ORDER_TEXTS } from "../texts";
+import { formatOrderCustomer, ORDER_TEXTS } from "../texts";
 import { getUser } from "./users.service";
 import { escapeHtml, writeJsonFileAtomic } from "../utils";
 
@@ -89,7 +89,6 @@ export function createOrder(
   return {
     id: generateOrderId(),
     userId: user.id,
-    username: user.username,
     fullName: fullName || undefined,
     items: [...currentOrder], // копия массива
     total,
@@ -117,9 +116,7 @@ export function buildOrderMessage(
   };
 
   const userLine = (!isForOrdersList || isAdmin)
-    ? user?.username
-      ? `\n👤 Клиент: @${user.username}\n`
-      : `\n👤 Клиент: <code>${userId}</code>\n`
+    ? formatOrderCustomer(userId)
     : "";
 
   const userRole = (!isForOrdersList && user?.role) ? `${roleMap[user.role]}\n` : "";
