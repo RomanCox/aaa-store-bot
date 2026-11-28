@@ -1,4 +1,5 @@
-import { User, UserRole } from "../types";
+import { Order, User, UserRole } from "../types";
+import { escapeHtml } from "../utils";
 
 export const USERS_ERRORS = {
 	FAILED_LOAD: "Failed to load users.json",
@@ -29,7 +30,23 @@ export const USERS_TEXTS = {
   ENTER_ID_USER_EDIT: "👤 Введи ID пользователя, которого нужно отредактировать:",
 	CHOOSE_ROLE: "🔧 Выбери новую роль для пользователя:",
   USER_LIST_EMPTY: "Список пользователей пуст.",
+  LAST_ORDER: "Последний заказ",
+  NO_ORDERS: "Заказов нет",
 };
+
+export function formatUserLastOrder(order?: Pick<Order, "id" | "createdAt">): string {
+  if (!order) return `${USERS_TEXTS.NO_ORDERS}\n`;
+
+  const date = new Date(order.createdAt).toLocaleString("ru-RU", {
+    timeZone: "Europe/Minsk",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${USERS_TEXTS.LAST_ORDER}: ${date} · #${escapeHtml(String(order.id))}\n`;
+}
 
 export function formatUserDates(createdAt?: string, updatedAt?: string): string {
   const lines: string[] = [];

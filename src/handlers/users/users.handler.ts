@@ -1,10 +1,11 @@
 import TelegramBot from "node-telegram-bot-api";
+import { getLatestOrdersByUserId } from "../../services/orders.service";
 import { getAllUsers } from "../../services/users.service";
 import { paginate, paginationKeyboard } from "../../utils";
 import { getChatState, setChatState } from "../../state/chat.state";
 import { CALLBACK_TYPE, SECTION } from "../../types";
 import { renderScreen } from "../../render/renderScreen";
-import { formatUserDetails, USERS_TEXTS } from "../../texts";
+import { formatUserDetails, formatUserLastOrder, USERS_TEXTS } from "../../texts";
 import { USERS_PER_PAGE } from "../../constants";
 
 export async function showUsersList(
@@ -57,10 +58,11 @@ export async function showUsersList(
     return;
   }
 
+  const latestOrders = getLatestOrdersByUserId(items.map(user => user.id));
   const text =
     `<b>${USERS_TEXTS.USERS_LIST}</b>\n\n` +
     items
-      .map(formatUserDetails)
+      .map(user => formatUserDetails(user) + formatUserLastOrder(latestOrders.get(user.id)))
       .join("\n");
 
   await renderScreen(bot, chatId, {

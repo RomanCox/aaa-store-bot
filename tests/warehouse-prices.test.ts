@@ -61,7 +61,7 @@ const messageUtils = require("../src/utils/message.utils") as typeof import("../
 const adminService = require("../src/services/admin.service") as typeof import("../src/services/admin.service");
 const addUsers = require("../src/handlers/users/addUser.handler") as typeof import("../src/handlers/users/addUser.handler");
 const editUsers = require("../src/handlers/users/editUser.handler") as typeof import("../src/handlers/users/editUser.handler");
-const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS } = require("../src/texts") as typeof import("../src/texts");
+const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS, USERS_TEXTS } = require("../src/texts") as typeof import("../src/texts");
 const iphoneModels = require("../src/services/products/iphone.models") as typeof import("../src/services/products/iphone.models");
 const { normalizeSimByRules } = require("../src/utils") as typeof import("../src/utils");
 
@@ -703,15 +703,30 @@ test("new users are active and role edits persist an update timestamp", async ()
   assert.deepEqual(actualUsers.getUser(20), updated);
 });
 
-test("user list renders direct Telegram links without a callback", async () => {
+test("user list renders Telegram links and the latest order by creation time", async () => {
   loadTestUsers([{ id: 20, role: "retail" }, { id: 21, role: "retail", username: "customer_21" }]);
   const { showUsersList } = require("../src/handlers/users/users.handler") as typeof import("../src/handlers/users/users.handler");
   setChatState(10, { sections: { [SECTION.ADMIN_PANEL]: { flowStep: "manage_users", users: { page: 1 } } } });
-  await showUsersList(bot, 10);
+  const user = { id: 20, first_name: "Customer", is_bot: false };
+  const order = orders.createOrder(user, []);
+  const originalCount = orders.orders.length;
+  orders.orders.push(
+    { ...order, id: "latest", createdAt: "2026-11-26T22:10:00Z" },
+    { ...order, id: "older", createdAt: "2026-11-25T12:00:00Z" },
+    { ...order, id: "invalid", createdAt: "invalid" },
+  );
+  try {
+    await showUsersList(bot, 10);
+  } finally {
+    orders.orders.length = originalCount;
+  }
   const [, , screen] = lastArgs(screens.renderScreen);
   assert.match(screen.text, /<a href="tg:\/\/user\?id=20">20<\/a>/);
   assert.match(screen.text, /<a href="https:\/\/t\.me\/customer_21">21<\/a>/);
   assert.equal(screen.parse_mode, "HTML");
+  const [withOrder, withoutOrder] = screen.text.split(/\n(?=🆔)/).slice(-2);
+  assert.ok(withOrder.includes(`${USERS_TEXTS.LAST_ORDER}: 27.11.2026, 01:10 · #latest`));
+  assert.ok(withoutOrder.includes(USERS_TEXTS.NO_ORDERS));
 });
 
 test("admin can deactivate and reactivate a user without losing their role or creation date", async () => {

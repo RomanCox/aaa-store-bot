@@ -40,6 +40,25 @@ export function getOrdersByUserId(userId: number) {
   return orders.filter(order => order.userId === userId);
 }
 
+export function getLatestOrdersByUserId(userIds: readonly number[]) {
+  const requestedUsers = new Set(userIds);
+  const latestOrders = new Map<number, Pick<Order, "id" | "createdAt">>();
+
+  for (const order of orders) {
+    if (!requestedUsers.has(order.userId)) continue;
+
+    const time = Date.parse(order.createdAt);
+    if (!Number.isFinite(time)) continue;
+
+    const latest = latestOrders.get(order.userId);
+    if (!latest || time >= Date.parse(latest.createdAt)) {
+      latestOrders.set(order.userId, { id: order.id, createdAt: order.createdAt });
+    }
+  }
+
+  return latestOrders;
+}
+
 export function addOrder(order: Order) {
   orders.push(order);
   persist();
