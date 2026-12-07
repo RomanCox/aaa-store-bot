@@ -346,12 +346,34 @@ test("last market price survives loss of all offers and is reused when warehouse
   assert.equal(catalog.getCatalogItem(product.id)?.lastMarketPrice?.priceUsd, 311);
 });
 
-test("legacy supplier offer is preserved with unknown date when it disappears", () => {
+test("warehouse falls back to its own price when the last supplier price expires", () => {
+  const row = { product, rawNameForMatch: product.rawNames[0], isNew: false };
+  catalog.replaceCatalogSource("AAA-store", [{ ...row, price: "30000" }]);
+  catalog.replaceCatalogSource("Today there tomorrow here", [{ ...row, price: "280" }]);
+  catalog.replaceCatalogSource("warehouse", [{ ...row, price: "200" }]);
+  const observedAt = catalog.getCatalogItem(product.id)!.lastMarketPrice!.observedAt!;
+  const expiresAt = Date.parse(observedAt) + 24 * 60 * 60 * 1000;
+  const now = mock.method(Date, "now", () => expiresAt + 1);
+
+  catalog.replaceCatalogSource("Today there tomorrow here", []);
+  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt });
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
+  catalog.replaceCatalogSource("AAA-store", []);
+
+  now.mock.mockImplementation(() => expiresAt);
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
+  now.mock.mockImplementation(() => expiresAt + 1);
+  assert.equal(getCatalogProductById(product.id, "admin")?.price, "200");
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "210");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "660");
+});
+
+test("legacy supplier offer is preserved but ignored for pricing when its date is unknown", () => {
   catalog.upsertCatalog(product.id, "30040", "AAA-store");
   catalog.upsertCatalog(product.id, "200", "warehouse");
   catalog.replaceCatalogSource("AAA-store", []);
   assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt: null });
-  assert.equal(getCatalogProductById(product.id, "retail")?.price, "960");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "660");
 });
 
 for (const [rub, usd, warehouse, source, price] of [

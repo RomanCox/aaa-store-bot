@@ -81,7 +81,12 @@ export function replaceCatalogSource(source: PriceListType, items: IngestItem[])
     const item = catalog.get(id);
     if (!item) continue;
     const current = findBestCatalogOffer(item.offers, rates, false);
-    if (current) item.lastMarketPrice = { priceUsd: Math.round(current.priceUsd), observedAt };
+    if (!current) continue;
+    const imported = findBestCatalogOffer(item.offers.filter(offer => offer.source === source), rates, false);
+    item.lastMarketPrice = {
+      priceUsd: Math.round(current.priceUsd),
+      observedAt: imported ? observedAt : item.lastMarketPrice?.observedAt ?? null,
+    };
   }
 }
 
