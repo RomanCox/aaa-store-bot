@@ -18,6 +18,7 @@ import { loadCatalog } from "./services/catalog/catalog.service";
 import { loadColorsFromFile } from "./services/colors.service";
 import { startAppleSimWatcher } from "./services/appleSimWatcher.service";
 import { loadWarehouseFromFile } from "./services/warehouse.service";
+import { startProductsApi } from "./services/productsApi.service";
 
 async function bootstrap() {
   loadColorsFromFile();
@@ -43,6 +44,7 @@ async function bootstrap() {
   }
 
   await cleanOldFiles(TMP_PATH, 10, '.xlsx');
+  startProductsApi(process.env.PRODUCTS_API_PORT);
 
   if (ordersLoaded) {
     const cleanupInactiveWholesaleUsers = () => {

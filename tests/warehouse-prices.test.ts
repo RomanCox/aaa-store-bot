@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CachedProduct, Order, Rates, User } from "../src/types";
 
 // Не загружаем .env и bootstrap. Все значения фиктивные и живут только в тестовом процессе.
@@ -37,6 +38,7 @@ const brands = require("../src/services/brands.service") as typeof import("../sr
 const ai = require("../src/ai/productAI") as typeof import("../src/ai/productAI");
 const imports = require("../src/services/xlsx.service") as typeof import("../src/services/xlsx.service");
 const { getCatalogProducts } = require("../src/services/catalog/catalog.builder") as typeof import("../src/services/catalog/catalog.builder");
+const { handleProductsApi } = require("../src/services/productsApi.service") as typeof import("../src/services/productsApi.service");
 const { getCatalogProductById, getCatalogUIProducts } = require("../src/services/catalog/ui/catalog.ui") as typeof import("../src/services/catalog/ui/catalog.ui");
 const formatting = require("../src/utils/priceFormat") as typeof import("../src/utils/priceFormat");
 const reports = require("../src/render/reports") as typeof import("../src/render/reports");
@@ -148,6 +150,55 @@ beforeEach(() => {
   setChatState(10, { mode: "idle", sections: { [SECTION.CART]: { flowStep: "main", currentOrder: [] } } as any });
 });
 afterEach(() => mock.restoreAll());
+
+test("products API filters cached variants and returns retail BYN prices", () => {
+  const white = {
+    ...product, id: "white", name: "iPhone 17 1024GB White",
+    attributes: { color: "White", storage: "1024GB", sim: "SIM + ESIM" },
+    rawNames: ["iPhone 17 1024GB White HK"],
+  };
+  products.setProductToCache(white.id, white);
+  products.setProductToCache("unpriced", { ...product, id: "unpriced" });
+  catalog.upsertCatalog(white.id, "30000", "AAA-store");
+  catalog.upsertCatalog(white.id, "280", "Today there tomorrow here");
+  catalog.upsertCatalog(white.id, "200", "warehouse");
+  catalog.upsertCatalog(product.id, "250", "warehouse");
+  const row = { product, rawNameForMatch: product.rawNames[0], price: "280", isNew: false };
+  catalog.replaceCatalogSource("Today there tomorrow here", [row, { ...row, product: white }]);
+  catalog.replaceCatalogSource("Today there tomorrow here", [{ ...row, product: white }]);
+
+  const path = "/api/products/getproducts";
+  const required = new URLSearchParams({ brand: " apple ", category: "Смартфоны", model: "IPHONE 17" });
+  const request = (url: string, method = "GET") => {
+    let status: number | undefined;
+    let body: string | undefined;
+    const headers: Record<string, string> = {};
+    handleProductsApi({ method, url } as IncomingMessage, {
+      writeHead: (code: number) => { status = code; },
+      setHeader: (name: string, value: string) => { headers[name] = value; },
+      end: (json: string) => { body = json; },
+    } as unknown as ServerResponse);
+    return { status, headers, body: JSON.parse(body!) };
+  };
+
+  const all = request(`${path}?${required}`);
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.body.products.map(({ id, price, currency }: { id: string; price: number; currency: string }) =>
+    [id, price, currency],
+  ), [[white.id, 900, "BYN"], [product.id, 900, "BYN"]]);
+  const filters = new URLSearchParams({ color: "white", storage: "1TB", sim: "esim + sim", region: "HK" });
+  assert.deepEqual(request(`${path}?${required}&${filters}`).body.products.map((item: CachedProduct) => item.id), [white.id]);
+  assert.deepEqual(request(`${path}?${required}&region=US`).body, { products: [] });
+  assert.equal(request(`${path}?brand=Apple`).status, 400);
+  assert.equal(request(`${path}?${required}&color=Black&color=White`).status, 400);
+  assert.deepEqual(request(path, "POST").headers, { Allow: "GET" });
+  assert.equal(request(path, "POST").status, 405);
+  assert.equal(request("/api/products").status, 404);
+
+  const observedAt = catalog.getCatalogItem(product.id)!.lastMarketPrice!.observedAt!;
+  mock.method(Date, "now", () => Date.parse(observedAt) + 24 * 60 * 60 * 1000 + 1);
+  assert.equal(request(`${path}?${required}&color=Black`).body.products[0].price, 810);
+});
 
 test("Google loader keeps positive stock in either column and returns A/D without quantity", async () => {
   sheetRows = [
