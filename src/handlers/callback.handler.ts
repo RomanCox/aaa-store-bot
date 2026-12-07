@@ -1,6 +1,6 @@
 import TelegramBot from "node-telegram-bot-api";
 import { CALLBACK_TYPE, CATALOG_VALUE, ProductFilters, SECTION } from "../types";
-import { getChatState, setChatState } from "../state/chat.state";
+import { getChatState, resetChatState, setChatState } from "../state/chat.state";
 import { renderFlow } from "../render/renderFlow";
 import {
   downloadCatalogHelpers,
@@ -15,7 +15,6 @@ import { showAdminHelper, sendHelperTopic } from "../services/helper.service";
 import { addUser, editUser, startUserManagement, startPriceUpload } from "../services/admin.service";
 import { renderProductsList } from "../render/renderProductsList";
 import { showUserEditor } from "./users/editUser.handler";
-import { clearUserChat } from "../services/chatHistory.service";
 import { showUsersList } from "./users/users.handler";
 import {
   ADMIN_TEXTS,
@@ -26,7 +25,8 @@ import {
   PAGINATION_TEXTS,
   HELPER_TEXTS,
   USERS_ERRORS,
-  USERS_TEXTS
+  USERS_TEXTS,
+  formatUserRoleChanged,
 } from "../texts";
 import { createUser, getUser, getUserRole, isAdmin, isSuperAdmin, setUserActive, updateUserRole } from "../services/users.service";
 import { addOrder, buildOrderMessage, createOrder } from "../services/orders.service";
@@ -270,10 +270,29 @@ export function registerCallbacks(bot: TelegramBot) {
           return;
         }
 
-        setChatState(chatId, { mode: "idle" });
         const updated = getUser(userId)!;
-        const cleanup = changeAccess && value === "0" ? clearUserChat(bot, userId) : undefined;
-        await Promise.all([showUserEditor(bot, chatId, updated), cleanup]);
+        if (changeAccess) {
+          setChatState(chatId, { mode: "idle" });
+          if (value === "0") resetChatState(userId);
+          await showUserEditor(bot, chatId, updated);
+          return;
+        }
+
+        setChatState(chatId, {
+          mode: "idle",
+          sections: {
+            [SECTION.ADMIN_PANEL]: {
+              ...mainState,
+              flowStep: "main",
+              users: { ...mainState.users, editingUserId: undefined },
+            },
+          },
+        });
+        await renderScreen(bot, chatId, {
+          section: SECTION.ADMIN_PANEL,
+          text: formatUserRoleChanged(updated.id, updated.role),
+          withBackButton: true,
+        });
         return;
       }
 

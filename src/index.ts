@@ -3,7 +3,7 @@ import fs from "fs";
 import cron from "node-cron";
 import { createBot } from "./bot";
 import { loadUsers, deactivateInactiveWholesaleUsers } from "./services/users.service";
-import { clearUserChat } from "./services/chatHistory.service";
+import { resetChatState } from "./state/chat.state";
 import { registerStart } from "./handlers/start.handler";
 import { registerCallbacks } from "./handlers/callback.handler";
 import { registerMessages } from "./handlers/message.handler";
@@ -45,10 +45,10 @@ async function bootstrap() {
   await cleanOldFiles(TMP_PATH, 10, '.xlsx');
 
   if (ordersLoaded) {
-    const cleanupInactiveWholesaleUsers = async () => {
+    const cleanupInactiveWholesaleUsers = () => {
       try {
         for (const userId of deactivateInactiveWholesaleUsers(getOrdersForAdmin())) {
-          await clearUserChat(bot, userId);
+          resetChatState(userId);
         }
       } catch (error) {
         console.error("Failed to deactivate inactive wholesale users", error);

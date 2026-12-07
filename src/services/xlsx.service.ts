@@ -81,12 +81,13 @@ function warehouseNameParts(name: string) {
 function findWarehouseProduct(name: string, cache: ReadonlyMap<string, CachedProduct>) {
   const parts = warehouseNameParts(name);
   for (const raw of new Set([name, normalizeWarehouseSimSuffix(name), parts.rawName])) {
-    const product = findByRawName(raw, { activated: parts.activated, cache });
+    const product = findByRawName(raw, {
+      activated: parts.activated,
+      country: parts.isIphone ? undefined : parts.country ?? "",
+      cache,
+    });
     if (!product) continue;
-    const country = normalizeProductRegion(product.attributes?.country ?? "") || extractFlags(normalizeProductRegionCodes(raw));
-    if (parts.isIphone || country === (parts.country ?? "")) {
-      return { product, rawNameForMatch: raw === name && normalizeProductRegionCodes(name) !== name ? parts.rawName : raw, country: parts.country };
-    }
+    return { product, rawNameForMatch: raw === name && normalizeProductRegionCodes(name) !== name ? parts.rawName : raw, country: parts.country };
   }
   return undefined;
 }

@@ -71,6 +71,10 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 	superadmin: "👑 Суперадмин",
 };
 
+export function formatUserRoleChanged(userId: number, role: UserRole): string {
+  return `✅ Роль пользователя ${userId} изменена\nНовая роль — ${ROLE_LABELS[role]}`;
+}
+
 export function formatUserDetails(user: User): string {
   const status = !user.active ? USERS_TEXTS.INACTIVE : USERS_TEXTS.ACTIVE;
   return `🆔 <code>${user.id}</code>

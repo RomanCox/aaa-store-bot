@@ -2,7 +2,7 @@ import fs from "fs";
 import { CachedProduct, MatchInput } from "../../types";
 import { PRODUCTS_CACHE_PATH } from "../../constants";
 import { normalize } from "./product.builder";
-import { extractFlags, normalizeProductRegionCodes, writeJsonFileAtomic } from "../../utils";
+import { extractFlags, normalizeProductRegion, normalizeProductRegionCodes, writeJsonFileAtomic } from "../../utils";
 
 let productCache = new Map<string, CachedProduct>();
 
@@ -56,14 +56,19 @@ export function saveProductCache() {
 // activated — если передан, ищем только среди активированных (true) или
 // неактивированных (false) товаров: иначе строка прайса может попасть
 // в карточку с другим статусом активации, у которой случайно совпал rawName.
-export function findByRawName(raw: string, options?: { activated?: boolean; cache?: ReadonlyMap<string, CachedProduct> }) {
+export function findByRawName(raw: string, options?: { activated?: boolean; country?: string; cache?: ReadonlyMap<string, CachedProduct> }) {
   const key = normalize(raw);
   const hasFlag = Boolean(extractFlags(raw));
+  const rawCountry = options?.country !== undefined ? extractFlags(normalizeProductRegionCodes(raw)) : "";
   for (const product of (options?.cache ?? productCache).values()) {
     if (
       options?.activated !== undefined &&
       (product.attributes?.activated === true) !== options.activated
     ) {
+      continue;
+    }
+    if (options?.country !== undefined &&
+      (normalizeProductRegion(product.attributes?.country ?? "") || rawCountry) !== options.country) {
       continue;
     }
     if (

@@ -61,7 +61,7 @@ const messageUtils = require("../src/utils/message.utils") as typeof import("../
 const adminService = require("../src/services/admin.service") as typeof import("../src/services/admin.service");
 const addUsers = require("../src/handlers/users/addUser.handler") as typeof import("../src/handlers/users/addUser.handler");
 const editUsers = require("../src/handlers/users/editUser.handler") as typeof import("../src/handlers/users/editUser.handler");
-const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS, USERS_TEXTS } = require("../src/texts") as typeof import("../src/texts");
+const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS, USERS_TEXTS, formatUserRoleChanged } = require("../src/texts") as typeof import("../src/texts");
 const iphoneModels = require("../src/services/products/iphone.models") as typeof import("../src/services/products/iphone.models");
 const { normalizeSimByRules } = require("../src/utils") as typeof import("../src/utils");
 
@@ -749,28 +749,15 @@ test("admin can deactivate and reactivate a user without losing their role or cr
     message: { chat: { id: 10 } },
   });
 
-  const now = Math.floor(Date.now() / 1000);
-  const readHistory = mock.method(fs, "readFileSync", () => JSON.stringify([
-    [501, now - 10],
-    [502, now - 49 * 60 * 60],
-  ]));
-  const deleted: number[][] = [];
-  mock.method(bot, "deleteMessage", async (chatId: number, messageId: number) => {
-    deleted.push([chatId, messageId]);
-    return true;
-  });
-  try {
-    await setAccess("0");
-  } finally {
-    readHistory.mock.restore();
-  }
+  const deleteMessage = mock.method(bot, "deleteMessage", async () => true);
+  await setAccess("0");
   const inactive = actualUsers.getUser(20)!;
   assert.equal(inactive.active, false);
   assert.equal(inactive.role, "retail");
   assert.equal(inactive.createdAt, createdAt);
   assert.ok(Number.isFinite(Date.parse(inactive.updatedAt!)));
   assert.equal(actualUsers.getUserRole(20), undefined);
-  assert.deepEqual(deleted, [[20, 501]]);
+  assert.equal(deleteMessage.mock.callCount(), 0);
   const savedUsers = saveWarehouseFile.mock.calls.find((call: any) =>
     call.arguments[1].some((user: User) => user.id === 20));
   loadTestUsers(savedUsers.arguments[1]);
@@ -843,6 +830,15 @@ for (const superAdmin of [false, true]) {
         assert.equal(actualUsers.isAdmin(20), false);
         const persisted = lastArgs(saveWarehouseFile)[1];
         assert.equal(persisted.find((user: any) => user.id === 20).role, role);
+        if (mode === "edit") {
+          assert.deepEqual(lastArgs(screens.renderScreen)[2], {
+            section: SECTION.ADMIN_PANEL,
+            text: formatUserRoleChanged(20, role),
+            withBackButton: true,
+          });
+          await handlers.callback_query({ id: "back", data: CALLBACK_TYPE.BACK, from: { id: 10 }, message: { chat: { id: 10 } } });
+          assert.equal(lastArgs(screens.renderScreen)[2].text, ADMIN_TEXTS.ADMIN_PANEL_TITLE);
+        }
         loadTestUsers(persisted);
         assert.equal(actualUsers.getUserRole(20), role);
       });
@@ -1289,6 +1285,16 @@ test("uncertain model/category or hallucinated color does not create warehouse c
   await warehouseService.saveWarehouse([{ name: "MacBook Air 13 M5 24/512 Starlight 🇪🇺", price: "900" }]);
   assert.equal(products.getProductCache().size, 0);
   assert.equal(warehouseService.getWarehouseIngestResult().aiCost, 0.02);
+});
+
+test("warehouse selects the regionless iPad even when the US card has the same alias", () => {
+  const name = "iPad mini 7 128 Wi-Fi Purple";
+  const ipad: CachedProduct = { id: "ipad", brand: "Apple", category: "Планшеты", model: "iPad mini 7", name, rawNames: [name] };
+  const us: CachedProduct = { ...ipad, id: "ipad-us", attributes: { country: "🇺🇸" }, rawNames: [name, name + " 🇺🇸"] };
+  const cache = new Map([[us.id, us], [ipad.id, ipad]]);
+  const result = imports.ingestWarehousePrices([{ name, price: "400" }, { name: name + " US", price: "410" }], cache);
+  assert.deepEqual(result.items.map(item => item.product.id), [ipad.id, us.id]);
+  assert.deepEqual(result.skipped, []);
 });
 
 test("legacy regionless alias cannot attach a different region to supplier product", async () => {
