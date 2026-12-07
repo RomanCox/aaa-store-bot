@@ -1186,7 +1186,7 @@ test("warehouse creates regional MacBooks separately and keeps region aliases", 
   assert.deepEqual(created.map(p => p.attributes?.country), ["🇪🇺", "🇺🇸"]);
   assert.notEqual(created[0].id, created[1].id);
   assert.equal(imports.ingestWarehousePrices(rows).items.length, 2);
-  assert.ok(created.every(p => p.rawNames.every(raw => /🇪🇺|🇺🇸/u.test(raw))));
+  assert.ok(created.every(p => p.rawNames.every(raw => raw.includes("🇪🇺") || raw.includes("🇺🇸"))));
 });
 
 test("new warehouse phones do not merge SIM, colors or activation", async () => {
