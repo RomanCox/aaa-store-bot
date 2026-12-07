@@ -11,6 +11,8 @@ import { ProductForUI, UserRole } from "../../types";
 import { getPriceFormation, getRates } from "../price.service";
 import { getNamedIphoneDeviceModel } from "../products/iphone.models";
 
+const LAST_MARKET_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 export function getCatalogProducts(options?: {
   role?: UserRole | "retail";
   includeOffers?: boolean;
@@ -28,6 +30,7 @@ export function getCatalogProducts(options?: {
   const result: ProductForUI[] = [];
 
   const catalogItems = getCatalog();
+  const now = Date.now();
 
   for (const item of catalogItems) {
     const cached = getProductFromCacheById(item.productId);
@@ -40,8 +43,10 @@ export function getCatalogProducts(options?: {
     if (!selected) continue;
 
     const lastPriceUsd = item.lastMarketPrice?.priceUsd;
+    const lastPriceAge = now - Date.parse(item.lastMarketPrice?.observedAt ?? "");
     const basePrice = !marketOffer && lastPriceUsd !== undefined &&
-      Number.isFinite(lastPriceUsd) && lastPriceUsd > 0
+      Number.isFinite(lastPriceUsd) && lastPriceUsd > 0 &&
+      lastPriceAge >= 0 && lastPriceAge <= LAST_MARKET_PRICE_MAX_AGE_MS
       ? String(lastPriceUsd)
       : selected.offer.price;
     const source = selected.offer.source;
