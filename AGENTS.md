@@ -5,6 +5,7 @@
 ## Ориентиры
 
 - `src/index.ts` — bootstrap; `src/bot.ts` — подключение Telegram.
+- `src/services/productsApi.service.ts` — `GET /api/products/getproducts` для внешней воронки. Фильтры сопоставляются с кешем товаров, цены в BYN берутся из `getCatalogProducts({ role: "retail" })`. HTTP-сервер включается через `PRODUCTS_API_PORT` и слушает `127.0.0.1`; внешний n8n обращается через HTTPS-прокси на VPS. Контракт и пример запроса — в [README](README.md#api-розничных-цен).
 - `scripts/` — разовые скрипты для исправления ошибочно созданных записей в кеше товаров и других данных. После применения автоматический вызов можно убрать из точки запуска, сохранив скрипт для истории и ручного запуска. Миграции Duo и Glacier запускаются вручную. Реализация Duo находится в `src/migrations/`, порядок запуска — в [iphone-duo.md](docs/migrations/iphone-duo.md).
 - `src/handlers/document.handler.ts`, `src/services/xlsx.service.ts` — импорт прайсов.
 - `src/services/products/`, `src/services/catalog/`, `src/utils/priceFormat.ts` — идентификация товаров, предложения, каталог и цены.
@@ -31,6 +32,8 @@ Package manager: `pnpm@11.5.2` из `package.json`, lock-файл — `pnpm-lock
 | `pnpm run dev`, `pnpm start` | Scripts запуска через `ts-node src/index.ts` и `node dist/index.js`; не выполнялись. Они подключаются к рабочим сервисам. |
 
 Scripts тестов и линтера отсутствуют. Тесты в `tests/warehouse-prices.test.ts` используют встроенный `node:test` и установленный `ts-node`, без новых зависимостей. Конфигурация линтера не найдена. Не заявлять успешность непроверенных команд.
+
+В `tests/warehouse-prices.test.ts` сохранять порядок загрузки модулей через `createRequire`: фиктивное окружение и мок Google Sheets подготавливаются до загрузки сервиса, который создаёт клиент.
 
 ## Соглашения и безопасность
 
