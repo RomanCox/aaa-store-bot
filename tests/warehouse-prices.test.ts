@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CachedProduct, Order, Rates, User } from "../src/types";
 
@@ -14,7 +15,8 @@ process.env.RETAIL_MANAGER_URL = "https://retail.example";
 process.env.WHOLESALE_MANAGER_URL = "https://wholesale.example";
 
 // Google client изолируется до загрузки sheets.service; ключи никогда не читаются.
-const { google } = require("googleapis");
+const loadTestModule = createRequire(__filename);
+const { google } = loadTestModule("googleapis");
 let sheetRows: unknown[][] = [];
 let sheetCalls: any[] = [];
 let sheetError: Error | undefined;
@@ -25,47 +27,47 @@ const sheetsStub = mock.method(google, "sheets", () => ({ spreadsheets: { values
     return { data: { values: sheetRows } };
   },
 } } }));
-const sheets = require("../src/services/sheets.service") as typeof import("../src/services/sheets.service");
+const sheets = loadTestModule("../src/services/sheets.service") as typeof import("../src/services/sheets.service");
 sheetsStub.mock.restore();
-const warehouseService = require("../src/services/warehouse.service") as typeof import("../src/services/warehouse.service");
-const warehouseReport = require("../src/render/warehouseChangesReport") as typeof import("../src/render/warehouseChangesReport");
-const atomic = require("../src/utils/atomicWrite") as typeof import("../src/utils/atomicWrite");
+const warehouseService = loadTestModule("../src/services/warehouse.service") as typeof import("../src/services/warehouse.service");
+const warehouseReport = loadTestModule("../src/render/warehouseChangesReport") as typeof import("../src/render/warehouseChangesReport");
+const atomic = loadTestModule("../src/utils/atomicWrite") as typeof import("../src/utils/atomicWrite");
 
-const products = require("../src/services/products/products.service") as typeof import("../src/services/products/products.service");
-const catalog = require("../src/services/catalog/catalog.service") as typeof import("../src/services/catalog/catalog.service");
-const priceService = require("../src/services/price.service") as typeof import("../src/services/price.service");
-const brands = require("../src/services/brands.service") as typeof import("../src/services/brands.service");
-const ai = require("../src/ai/productAI") as typeof import("../src/ai/productAI");
-const imports = require("../src/services/xlsx.service") as typeof import("../src/services/xlsx.service");
-const { getCatalogProducts } = require("../src/services/catalog/catalog.builder") as typeof import("../src/services/catalog/catalog.builder");
-const { handleProductsApi } = require("../src/services/productsApi.service") as typeof import("../src/services/productsApi.service");
-const { getCatalogProductById, getCatalogUIProducts } = require("../src/services/catalog/ui/catalog.ui") as typeof import("../src/services/catalog/ui/catalog.ui");
-const formatting = require("../src/utils/priceFormat") as typeof import("../src/utils/priceFormat");
-const reports = require("../src/render/reports") as typeof import("../src/render/reports");
-const exportHandler = require("../src/handlers/catalog.hanlder") as typeof import("../src/handlers/catalog.hanlder");
-const { handleIngestResult } = require("../src/handlers/document.handler") as typeof import("../src/handlers/document.handler");
-const { registerCallbacks } = require("../src/handlers/callback.handler") as typeof import("../src/handlers/callback.handler");
-const { registerMessages } = require("../src/handlers/message.handler") as typeof import("../src/handlers/message.handler");
-const users = require("../src/services/users.service") as typeof import("../src/services/users.service");
+const products = loadTestModule("../src/services/products/products.service") as typeof import("../src/services/products/products.service");
+const catalog = loadTestModule("../src/services/catalog/catalog.service") as typeof import("../src/services/catalog/catalog.service");
+const priceService = loadTestModule("../src/services/price.service") as typeof import("../src/services/price.service");
+const brands = loadTestModule("../src/services/brands.service") as typeof import("../src/services/brands.service");
+const ai = loadTestModule("../src/ai/productAI") as typeof import("../src/ai/productAI");
+const imports = loadTestModule("../src/services/xlsx.service") as typeof import("../src/services/xlsx.service");
+const { getCatalogProducts } = loadTestModule("../src/services/catalog/catalog.builder") as typeof import("../src/services/catalog/catalog.builder");
+const { handleProductsApi } = loadTestModule("../src/services/productsApi.service") as typeof import("../src/services/productsApi.service");
+const { getCatalogProductById, getCatalogUIProducts } = loadTestModule("../src/services/catalog/ui/catalog.ui") as typeof import("../src/services/catalog/ui/catalog.ui");
+const formatting = loadTestModule("../src/utils/priceFormat") as typeof import("../src/utils/priceFormat");
+const reports = loadTestModule("../src/render/reports") as typeof import("../src/render/reports");
+const exportHandler = loadTestModule("../src/handlers/catalog.hanlder") as typeof import("../src/handlers/catalog.hanlder");
+const { handleIngestResult } = loadTestModule("../src/handlers/document.handler") as typeof import("../src/handlers/document.handler");
+const { registerCallbacks } = loadTestModule("../src/handlers/callback.handler") as typeof import("../src/handlers/callback.handler");
+const { registerMessages } = loadTestModule("../src/handlers/message.handler") as typeof import("../src/handlers/message.handler");
+const users = loadTestModule("../src/services/users.service") as typeof import("../src/services/users.service");
 const actualUsers = { getUser: users.getUser, getUserRole: users.getUserRole, isAdmin: users.isAdmin };
-const orders = require("../src/services/orders.service") as typeof import("../src/services/orders.service");
-const rendering = require("../src/render/renderFlow") as typeof import("../src/render/renderFlow");
+const orders = loadTestModule("../src/services/orders.service") as typeof import("../src/services/orders.service");
+const rendering = loadTestModule("../src/render/renderFlow") as typeof import("../src/render/renderFlow");
 const actualRenderFlow = rendering.renderFlow;
-const screens = require("../src/render/renderScreen") as typeof import("../src/render/renderScreen");
-const configReport = require("../src/render/configChangesReport") as typeof import("../src/render/configChangesReport");
-const { getChatState, setChatState } = require("../src/state/chat.state") as typeof import("../src/state/chat.state");
-const { CALLBACK_TYPE, SECTION } = require("../src/types") as typeof import("../src/types");
-const { TELEGRAM_MESSAGE_LIMIT, WAREHOUSE_PATH } = require("../src/constants") as typeof import("../src/constants");
-const XLSX = require("xlsx") as typeof import("xlsx");
-const fs = require("node:fs") as typeof import("node:fs");
-const roleUtils = require("../src/utils/roles") as typeof import("../src/utils/roles");
-const messageUtils = require("../src/utils/message.utils") as typeof import("../src/utils/message.utils");
-const adminService = require("../src/services/admin.service") as typeof import("../src/services/admin.service");
-const addUsers = require("../src/handlers/users/addUser.handler") as typeof import("../src/handlers/users/addUser.handler");
-const editUsers = require("../src/handlers/users/editUser.handler") as typeof import("../src/handlers/users/editUser.handler");
-const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS, USERS_TEXTS, formatUserRoleChanged } = require("../src/texts") as typeof import("../src/texts");
-const iphoneModels = require("../src/services/products/iphone.models") as typeof import("../src/services/products/iphone.models");
-const { normalizeSimByRules } = require("../src/utils") as typeof import("../src/utils");
+const screens = loadTestModule("../src/render/renderScreen") as typeof import("../src/render/renderScreen");
+const configReport = loadTestModule("../src/render/configChangesReport") as typeof import("../src/render/configChangesReport");
+const { getChatState, setChatState } = loadTestModule("../src/state/chat.state") as typeof import("../src/state/chat.state");
+const { CALLBACK_TYPE, SECTION } = loadTestModule("../src/types") as typeof import("../src/types");
+const { TELEGRAM_MESSAGE_LIMIT, WAREHOUSE_PATH } = loadTestModule("../src/constants") as typeof import("../src/constants");
+const XLSX = loadTestModule("xlsx") as typeof import("xlsx");
+const fs = loadTestModule("node:fs") as typeof import("node:fs");
+const roleUtils = loadTestModule("../src/utils/roles") as typeof import("../src/utils/roles");
+const messageUtils = loadTestModule("../src/utils/message.utils") as typeof import("../src/utils/message.utils");
+const adminService = loadTestModule("../src/services/admin.service") as typeof import("../src/services/admin.service");
+const addUsers = loadTestModule("../src/handlers/users/addUser.handler") as typeof import("../src/handlers/users/addUser.handler");
+const editUsers = loadTestModule("../src/handlers/users/editUser.handler") as typeof import("../src/handlers/users/editUser.handler");
+const { MENU_TEXTS, ITEM_TEXTS, ADMIN_TEXTS, USERS_TEXTS, formatUserRoleChanged } = loadTestModule("../src/texts") as typeof import("../src/texts");
+const iphoneModels = loadTestModule("../src/services/products/iphone.models") as typeof import("../src/services/products/iphone.models");
+const { normalizeSimByRules } = loadTestModule("../src/utils") as typeof import("../src/utils");
 
 test("правила SIM учитывают модель iPhone и регион при отсутствии явного типа SIM", () => {
   const cases = [
@@ -93,7 +95,7 @@ test("правила SIM учитывают модель iPhone и регион 
     name: "iPhone 18 Pro 256 Glacier (SIM + ESIM)", country: "🇨🇳", category: "Смартфоны", simTypeRaw: "2SIM",
   }), "Dual SIM");
 });
-const colors = require("../src/services/colors.service") as typeof import("../src/services/colors.service");
+const colors = loadTestModule("../src/services/colors.service") as typeof import("../src/services/colors.service");
 
 const rates: Rates = { rub_to_usd: 100, rub_to_byn: 4, usd_to_byn: 3 };
 const product: CachedProduct = {
@@ -649,8 +651,8 @@ for (const manager of ["manager_retail", "manager_wholesale"] as const) {
 
 for (const role of ["retail", "wholesale", "manager_retail", "manager_wholesale", "admin", "superadmin", undefined] as const) {
   test(`warehouse legend visibility for ${role} in Apple smartphones`, async () => {
-    const { CATALOG_TEXTS } = require("../src/texts") as typeof import("../src/texts");
-    const { renderProductsList } = require("../src/render/renderProductsList") as typeof import("../src/render/renderProductsList");
+    const { CATALOG_TEXTS } = loadTestModule("../src/texts") as typeof import("../src/texts");
+    const { renderProductsList } = loadTestModule("../src/render/renderProductsList") as typeof import("../src/render/renderProductsList");
     mock.method(users, "getUserRole", () => role);
     catalog.upsertCatalog(product.id, "250", "Today there tomorrow here");
     setChatState(10, { section: SECTION.CATALOG, sections: {
@@ -781,7 +783,7 @@ test("new users are active and role edits persist an update timestamp", async ()
 
 test("user list renders copyable IDs and the latest order by creation time", async () => {
   loadTestUsers([{ id: 20, role: "retail" }, { id: 21, role: "retail" }]);
-  const { showUsersList } = require("../src/handlers/users/users.handler") as typeof import("../src/handlers/users/users.handler");
+  const { showUsersList } = loadTestModule("../src/handlers/users/users.handler") as typeof import("../src/handlers/users/users.handler");
   setChatState(10, { sections: { [SECTION.ADMIN_PANEL]: { flowStep: "manage_users", users: { page: 1 } } } });
   const user = { id: 20, first_name: "Customer", is_bot: false, username: "customer_20" };
   const order = orders.createOrder(user, []);
@@ -844,7 +846,7 @@ test("admin can deactivate and reactivate a user without losing their role or cr
 test("a deactivated user cannot submit an order through an old button", async () => {
   loadTestUsers([{ id: 10, role: "wholesale", active: false }]);
   mock.method(users, "getUserRole", actualUsers.getUserRole);
-  const workingHours = require("../src/utils/workingHours") as typeof import("../src/utils/workingHours");
+  const workingHours = loadTestModule("../src/utils/workingHours") as typeof import("../src/utils/workingHours");
   const guardWorkingHours = mock.method(workingHours, "guardWorkingHours", async () => {});
   registerCallbacks(bot);
   await handlers.callback_query({ id: "q", data: CALLBACK_TYPE.SUBMIT_ORDER, from: { id: 10 }, message: { chat: { id: 10 } } });
@@ -855,8 +857,8 @@ test("inactive and unknown users receive no reply to start, text or documents", 
   loadTestUsers([{ id: 20, role: "admin", active: false }]);
   mock.method(users, "getUser", actualUsers.getUser);
   mock.method(users, "isAdmin", actualUsers.isAdmin);
-  const { registerStart } = require("../src/handlers/start.handler") as typeof import("../src/handlers/start.handler");
-  const { registerDocumentHandler } = require("../src/handlers/document.handler") as typeof import("../src/handlers/document.handler");
+  const { registerStart } = loadTestModule("../src/handlers/start.handler") as typeof import("../src/handlers/start.handler");
+  const { registerDocumentHandler } = loadTestModule("../src/handlers/document.handler") as typeof import("../src/handlers/document.handler");
   let onStart!: (message: any) => Promise<void>;
   bot.onText = (_pattern: RegExp, handler: typeof onStart) => { onStart = handler; };
   registerStart(bot);
