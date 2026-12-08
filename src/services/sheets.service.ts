@@ -1,7 +1,7 @@
 import { google } from "googleapis";
 import { PriceFormat, WarehousePriceRow } from "../types";
 import { savePriceFormation } from "./price.service";
-import { saveBrands } from "./brands.service";
+import { BrandRule, saveBrands } from "./brands.service";
 import { ColorRule, saveColors } from "./colors.service";
 import { Spreadsheet, SPREADSHEET_IDS, SpreadsheetKey } from "../config/spreadsheets";
 import { saveWarehouse } from "./warehouse.service";
@@ -92,20 +92,25 @@ export async function loadPricesFormats() {
   }
 }
 
+function splitKeywords(value?: string) {
+  return (value?.split("\n") ?? []).map(keyword => keyword.trim()).filter(Boolean);
+}
+
 export async function loadBrandsFromConfig() {
-  const rows = await getSheet(Spreadsheet.Config, "'Брендообразование'!A:C");
+  const rows = await getSheet(Spreadsheet.Config, "'Брендообразование'!A:D");
 
   if (rows.length < 2) return;
 
   const [, ...data] = rows;
 
-  const parsed: { order: number; brand: string; keyWords: string[] }[] = [];
+  const parsed: (BrandRule & { order: number })[] = [];
 
   for (const row of data) {
     const [
       orderRaw,
       brandRaw,
-      keyWordsRaw
+      keywordsRaw,
+      clientKeywordsRaw,
     ] = row;
 
     const brand = brandRaw?.trim() || undefined;
@@ -114,16 +119,13 @@ export async function loadBrandsFromConfig() {
     // Number("") === 0, поэтому пустую ячейку нужно отличать от нуля явно.
     const orderTrimmed = orderRaw?.trim() ?? "";
     const order = orderTrimmed === "" ? NaN : Number(orderTrimmed);
-    const keyWords = (keyWordsRaw?.trim().split('\n') ?? [])
-      .map((k: string) => k.trim())
-      .filter((k: string) => k !== '');
-
     // Строки без числа (или с некорректным числом) уходят в конец,
     // сохраняя между собой исходный порядок из таблицы.
     parsed.push({
       order: Number.isFinite(order) ? order : Number.POSITIVE_INFINITY,
       brand,
-      keyWords,
+      keywords: splitKeywords(keywordsRaw),
+      clientKeywords: splitKeywords(clientKeywordsRaw),
     });
   }
 
@@ -131,41 +133,36 @@ export async function loadBrandsFromConfig() {
   // или отсутствующим номером не перемешиваются между собой.
   parsed.sort((a, b) => a.order - b.order);
 
-  const result = parsed.map(({ brand, keyWords }) => ({ [brand]: keyWords }));
-
-  await saveBrands(result);
+  await saveBrands(parsed);
 }
 
 export async function loadColorsFromConfig() {
-  // C — "Модели": если заполнена, строка действует только для этих моделей
-  // и важнее общих строк (см. ColorRule в colors.service.ts).
-  const rows = await getSheet(Spreadsheet.Config, "'Цвета'!A:C");
+  const rows = await getSheet(Spreadsheet.Config, "'Цвета'!A:D");
 
   if (rows.length < 2) return;
 
-  const [, ...data] = rows;
+  const [header, ...data] = rows;
+  const legacyLayout = header[2]?.trim().toLowerCase() === "модели";
 
   const result: ColorRule[] = [];
 
   for (const row of data) {
-    const [
-      colorRaw,
-      keyWordsRaw,
-      modelsRaw
-    ] = row;
+    const [colorRaw, keywordsRaw, columnC, columnD] = row;
+    const modelsRaw = legacyLayout ? columnC : columnD;
 
     const color = colorRaw?.trim() || undefined;
     if (!color) continue;
-
-    const keywords = (keyWordsRaw?.trim().split('\n') ?? [])
-      .map((k: string) => k.trim())
-      .filter((k: string) => k !== '');
 
     const models = (modelsRaw?.trim().split(/[\n,]/) ?? [])
       .map((m: string) => m.trim())
       .filter((m: string) => m !== '');
 
-    result.push(models.length ? { color, keywords, models } : { color, keywords });
+    result.push({
+      color,
+      keywords: splitKeywords(keywordsRaw),
+      clientKeywords: splitKeywords(legacyLayout ? undefined : columnC),
+      ...(models.length ? { models } : {}),
+    });
   }
 
   await saveColors(result);

@@ -2,32 +2,30 @@ import fs from "fs";
 import { BRANDS_PATH } from "../constants";
 import { writeJsonFileAtomic } from "../utils";
 
-let brands = new Map<string, string[]>();
+export type BrandRule = {
+  brand: string;
+  keywords: string[];
+  clientKeywords: string[];
+};
+
+let brands = new Map<string, Omit<BrandRule, "brand">>();
 
 export function loadBrandsFromFile() {
   if (fs.existsSync(BRANDS_PATH)) {
-    const data = JSON.parse(fs.readFileSync(BRANDS_PATH, 'utf-8'));
-    brands.clear();
-    for (const [key, value] of Object.entries(data)) {
-      brands.set(key, value as string[]);
-    }
+    const data: Record<string, string[] | Omit<BrandRule, "brand">> =
+      JSON.parse(fs.readFileSync(BRANDS_PATH, 'utf-8'));
+    brands = new Map(Object.entries(data).map(([brand, value]) => [
+      brand, Array.isArray(value) ? { keywords: value, clientKeywords: [] } : value,
+    ]));
   }
 }
 
-export async function saveBrands(update: Record<string, string[]>[]) {
-  const normalizedData: Record<string, string[]> = {};
-
-  for (const item of update) {
-    const [brandName, keywords] = Object.entries(item)[0];
-    normalizedData[brandName] = keywords;
-  }
-
-  writeJsonFileAtomic(BRANDS_PATH, normalizedData);
-
-  brands.clear();
-  for (const [brandName, keywords] of Object.entries(normalizedData)) {
-    brands.set(brandName, keywords);
-  }
+export async function saveBrands(update: BrandRule[]) {
+  const next = new Map(update.map(({ brand, keywords, clientKeywords }) => [
+    brand, { keywords, clientKeywords },
+  ]));
+  writeJsonFileAtomic(BRANDS_PATH, Object.fromEntries(next));
+  brands = next;
 }
 
 export function resolveBrandFromName(name: string): string | undefined {
@@ -45,7 +43,7 @@ export function resolveBrandFromName(name: string): string | undefined {
     return 'Sony';
   }
 
-  for (const [brand, keyWords] of brands.entries()) {
+  for (const [brand, { keywords: keyWords }] of brands) {
     for (const kw of keyWords) {
       const lowerKw = kw.toLowerCase();
       const escapedKw = lowerKw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -67,8 +65,12 @@ export function brandsFromConfig() {
 // Копия текущего конфига брендов (с сохранением порядка) — для сравнения до/после обновления.
 export function getBrandsConfig(): Record<string, string[]> {
   return Object.fromEntries(
-    Array.from(brands.entries(), ([brand, keyWords]) => [brand, [...keyWords]])
+    Array.from(brands, ([brand, { keywords }]) => [brand, [...keywords]])
   );
+}
+
+export function getClientBrands() {
+  return Array.from(brands, ([brand, { clientKeywords }]) => ({ brand, clientKeywords }));
 }
 
 export function extractBrandFromStart(name: string): {
@@ -81,7 +83,7 @@ export function extractBrandFromStart(name: string): {
   let matchedBrand: string | undefined;
   let matchedLength = 0;
 
-  for (const [brand, keyWords] of brands.entries()) {
+  for (const [brand, { keywords: keyWords }] of brands) {
     for (const keyWord of keyWords) {
       const key = keyWord.toLowerCase();
       const nextChar = lower.charAt(key.length);

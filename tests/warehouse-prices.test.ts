@@ -97,6 +97,61 @@ test("правила SIM учитывают модель iPhone и регион 
 });
 const colors = loadTestModule("../src/services/colors.service") as typeof import("../src/services/colors.service");
 
+test("client dictionaries load from the new columns and stay separate from price-list keywords", async () => {
+  const files = new Map<string, string>();
+  saveWarehouseFile.mock.mockImplementation((path: string, value: unknown) => {
+    files.set(path, JSON.stringify(value));
+  });
+  sheetRows = [
+    ["Порядок", "Бренды", "Ключевые слова", "Клиентские ключевые слова"],
+    ["1", "Apple", "iPhone", " эппл \n\nайфон"],
+  ];
+  await sheets.loadBrandsFromConfig();
+  sheetRows = [
+    ["Цвет", "Ключевые слова", "Клиентские ключевые слова", "Модели"],
+    ["Glacier", "Blue", "голубой", " iPhone 18\r\n\r\n iPhone Duo "],
+  ];
+  await sheets.loadColorsFromConfig();
+  assert.deepEqual(sheetCalls.map(call => (call as { range: string }).range), [
+    "'Брендообразование'!A:D", "'Цвета'!A:D",
+  ]);
+  assert.equal(brands.resolveBrandFromName("iPhone 18"), "Apple");
+  assert.equal(brands.resolveBrandFromName("айфон 18"), undefined);
+  assert.equal(colors.resolveColorFromName("iPhone 18 Blue"), "Glacier");
+  assert.equal(colors.resolveColorFromName("iPhone Duo Blue"), "Glacier");
+  assert.equal(colors.resolveColorFromName("iPhone 18 голубой"), undefined);
+  assert.equal(colors.resolveColorFromName("iPhone 17 Blue"), undefined);
+
+  mock.method(fs, "existsSync", (path: string) => files.has(path));
+  mock.method(fs, "readFileSync", (path: string) => files.get(path)!);
+  brands.loadBrandsFromFile();
+  colors.loadColorsFromFile();
+  let status: number | undefined;
+  let body: string | undefined;
+  handleProductsApi({ method: "GET", url: "/api/products/dictionaries" } as IncomingMessage, {
+    writeHead: (code: number) => { status = code; },
+    end: (json: string) => { body = json; },
+  } as unknown as ServerResponse);
+  assert.equal(status, 200);
+  assert.deepEqual(JSON.parse(body!), {
+    brands: [{ brand: "Apple", clientKeywords: ["эппл", "айфон"] }],
+    colors: [{ color: "Glacier", clientKeywords: ["голубой"], models: ["iPhone 18", "iPhone Duo"] }],
+  });
+
+  sheetRows = [["Цвет", "Ключевые слова", "Модели"], ["Glacier", "Blue", "iPhone 18"]];
+  await sheets.loadColorsFromConfig();
+  assert.deepEqual(colors.getClientColors(), [{ color: "Glacier", clientKeywords: [], models: ["iPhone 18"] }]);
+  const { BRANDS_PATH, COLORS_PATH } = loadTestModule("../src/constants") as typeof import("../src/constants");
+  files.set(BRANDS_PATH, JSON.stringify({ Apple: ["iPhone"] }));
+  files.set(COLORS_PATH, JSON.stringify({ Glacier: ["Blue"] }));
+  brands.loadBrandsFromFile();
+  colors.loadColorsFromFile();
+  assert.deepEqual(brands.getClientBrands(), [{ brand: "Apple", clientKeywords: [] }]);
+  assert.deepEqual(colors.getClientColors(), [{ color: "Glacier", clientKeywords: [], models: [] }]);
+  await brands.saveBrands([]);
+  await colors.saveColors([]);
+});
+
 const rates: Rates = { rub_to_usd: 100, rub_to_byn: 4, usd_to_byn: 3 };
 const product: CachedProduct = {
   id: "iphone", brand: "Apple", category: "Смартфоны", model: "iPhone 17",

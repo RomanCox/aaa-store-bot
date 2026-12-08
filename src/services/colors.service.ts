@@ -9,6 +9,7 @@ import { writeJsonFileAtomic } from "../utils";
 export type ColorRule = {
   color: string;
   keywords: string[];
+  clientKeywords?: string[];
   models?: string[];
 };
 
@@ -40,6 +41,10 @@ export function loadColorsFromFile() {
 export async function saveColors(update: ColorRule[]) {
   writeJsonFileAtomic(COLORS_PATH, update);
   colorRules = update;
+}
+
+export function getClientColors() {
+  return colorRules.map(({ color, clientKeywords = [], models = [] }) => ({ color, clientKeywords, models }));
 }
 
 function escapeRegExp(value: string): string {
