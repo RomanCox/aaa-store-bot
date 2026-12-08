@@ -11,7 +11,7 @@ import {
 } from "../utils";
 
 const PRODUCTS_PATH = "/api/products/getproducts";
-const DICTIONARIES_PATH = "/api/products/dictionaries";
+const DICTIONARIES_PATH = "/api/catalog/dictionaries";
 const REQUIRED_FILTERS = ["brand", "category", "model"] as const;
 const OPTIONAL_FILTERS = ["color", "storage", "sim", "region"] as const;
 const FILTERS = new Set<string>([...REQUIRED_FILTERS, ...OPTIONAL_FILTERS]);
