@@ -128,7 +128,7 @@ test("client dictionaries load from the new columns and stay separate from price
   colors.loadColorsFromFile();
   let status: number | undefined;
   let body: string | undefined;
-  handleProductsApi({ method: "GET", url: "/api/products/dictionaries" } as IncomingMessage, {
+  handleProductsApi({ method: "GET", url: "/api/catalog/dictionaries" } as IncomingMessage, {
     writeHead: (code: number) => { status = code; },
     end: (json: string) => { body = json; },
   } as unknown as ServerResponse);
