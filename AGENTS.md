@@ -5,7 +5,7 @@
 ## Ориентиры
 
 - `src/index.ts` — bootstrap; `src/bot.ts` — подключение Telegram.
-- `src/services/productsApi.service.ts` — `GET /api/products/getproducts` для внешней воронки. Фильтры сопоставляются с кешем товаров, цены в BYN берутся из `getCatalogProducts({ role: "retail" })`. HTTP-сервер включается через `PRODUCTS_API_PORT` и слушает `127.0.0.1`; внешний n8n обращается через HTTPS-прокси на VPS. Контракт и пример запроса — в [README](README.md#api-розничных-цен).
+- `src/services/productsApi.service.ts` — API для внешней воронки. `GET /api/products/getproducts` сопоставляет фильтры с кешем товаров и берёт цены в BYN из `getCatalogProducts({ role: "retail" })`. `GET /api/products/dictionaries` отдаёт бренды, цвета и клиентские ключевые слова из памяти. Для клиентских слов используются D в «Брендообразовании» и C в «Цветах», модели цветов хранятся в D. HTTP-сервер включается через `PRODUCTS_API_PORT` и слушает `127.0.0.1`; внешний n8n обращается через HTTPS-прокси на VPS. Контракты — в [README](README.md#api-розничных-цен).
 - `scripts/` — разовые скрипты для исправления ошибочно созданных записей в кеше товаров и других данных. После применения автоматический вызов можно убрать из точки запуска, сохранив скрипт для истории и ручного запуска. Миграции Duo и Glacier запускаются вручную. Реализация Duo находится в `src/migrations/`, порядок запуска — в [iphone-duo.md](docs/migrations/iphone-duo.md).
 - `src/handlers/document.handler.ts`, `src/services/xlsx.service.ts` — импорт прайсов.
 - `src/services/products/`, `src/services/catalog/`, `src/utils/priceFormat.ts` — идентификация товаров, предложения, каталог и цены.

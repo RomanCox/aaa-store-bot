@@ -1,4 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
+import { getClientBrands } from "./brands.service";
+import { getClientColors } from "./colors.service";
 import { getCatalogProducts } from "./catalog/catalog.builder";
 import { getProductFromCacheById } from "./products/products.service";
 import {
@@ -9,6 +11,7 @@ import {
 } from "../utils";
 
 const PRODUCTS_PATH = "/api/products/getproducts";
+const DICTIONARIES_PATH = "/api/products/dictionaries";
 const REQUIRED_FILTERS = ["brand", "category", "model"] as const;
 const OPTIONAL_FILTERS = ["color", "storage", "sim", "region"] as const;
 const FILTERS = new Set<string>([...REQUIRED_FILTERS, ...OPTIONAL_FILTERS]);
@@ -37,13 +40,18 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 
 export function handleProductsApi(request: IncomingMessage, response: ServerResponse) {
   const [path, query] = (request.url ?? "").split(/\?(.*)/s, 2);
-  if (path !== PRODUCTS_PATH) {
+  if (path !== PRODUCTS_PATH && path !== DICTIONARIES_PATH) {
     sendJson(response, 404, { error: "not_found" });
     return;
   }
   if (request.method !== "GET") {
     response.setHeader("Allow", "GET");
     sendJson(response, 405, { error: "method_not_allowed" });
+    return;
+  }
+
+  if (path === DICTIONARIES_PATH) {
+    sendJson(response, 200, { brands: getClientBrands(), colors: getClientColors() });
     return;
   }
 
