@@ -9,16 +9,17 @@ export function findPriceRule(
   formats: PriceFormat[],
   name?: string
 ) {
+  const normalizedCategory = category?.toLowerCase();
   let normalizedBrand = brand;
 
-  if (category === "Смартфоны" && brand !== "Apple") {
+  if (normalizedCategory === "смартфоны" && brand !== "Apple") {
     normalizedBrand = "Android";
   }
 
   const normalizedName = name?.toLowerCase() ?? "";
 
   const candidates = formats.filter((f) => {
-    if (f.category && f.category !== category) return false;
+    if (f.category && f.category.toLowerCase() !== normalizedCategory) return false;
     if (f.brand && f.brand !== normalizedBrand) return false;
     // Группа с ключевыми словами (например, "iphone 18") подходит только
     // товарам, у которых хотя бы одно слово встречается в названии.

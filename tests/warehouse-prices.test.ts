@@ -1130,6 +1130,20 @@ test("numeric iPhone generations and Samsung letter groups retain previous group
   assert.deepEqual(messageUtils.buildMessagesForProducts(samsung).map(part => part.products.length), [2, 1]);
 });
 
+test("DJI markup applies when the cached category and rule differ in case", () => {
+  const cached = { ...product, category: "Экшн камеры", brand: "Dji", name: "Dji osmo pocket 4 standard" };
+  products.setProductToCache(product.id, cached);
+  catalog.upsertCatalog(product.id, "36700", "AAA-store");
+  mock.method(priceService, "getPriceFormation", () => [
+    { category: "Экшн Камеры", brand: "Dji", prices: [{ type: "wholesale", value: 10 }] },
+  ]);
+
+  const displayed = getCatalogProducts({ role: "wholesale" })[0];
+  assert.equal(displayed.hidden, false);
+  assert.equal(displayed.price, "377");
+  assert.equal(displayed.category, "Экшн камеры");
+});
+
 test("old Duo accessory card is corrected in catalog without changing cache, ID or offers", () => {
   const cached = { ...product, category: "Аксессуары", model: "iPhone Duo 256 Star White", name: "iPhone Duo 256 Star White" };
   products.setProductToCache(product.id, cached);
