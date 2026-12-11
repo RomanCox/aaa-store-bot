@@ -71,7 +71,10 @@ export function handleProductsApi(request: IncomingMessage, response: ServerResp
   const region = params.get("region");
   const requestedRegion = region && normalizeProductRegion(region);
 
-  const products = getCatalogProducts({ role: "retail" }).flatMap(item => {
+  const products = getCatalogProducts({
+    role: "retail",
+    includeRegionalWarehouseTablets: true,
+  }).flatMap(item => {
     const cached = getProductFromCacheById(item.id);
     if (!cached || REQUIRED_FILTERS.some(key =>
       normalizeText(cached[key]) !== normalizeText(params.get(key) ?? ""),

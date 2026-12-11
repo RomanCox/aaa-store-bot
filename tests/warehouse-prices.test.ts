@@ -1441,6 +1441,116 @@ test("warehouse selects the regionless iPad even when the US card has the same a
   assert.deepEqual(result.skipped, []);
 });
 
+test("Apple tablet market listing keeps its ID and region while showing stock from another region", () => {
+  const us: CachedProduct = {
+    id: "ipad-us", brand: "Apple", category: "Планшеты", model: "iPad 11 2025",
+    name: "Apple iPad 11 2025 128GB WiFi Pink",
+    attributes: { storage: "128GB", color: "Pink", country: "🇺🇸" },
+    rawNames: ["iPad 11 2025 128 Wi-Fi Pink 🇺🇸"],
+  };
+  const ae: CachedProduct = {
+    ...us, id: "ipad-ae", name: "iPad 11 2025 128 Wi-Fi Pink",
+    attributes: { ...us.attributes, country: "🇦🇪" },
+    rawNames: ["iPad 11 2025 128 Wi-Fi Pink 🇦🇪"],
+  };
+  const noRegion: CachedProduct = {
+    ...ae, id: "ipad-no-region", attributes: { ...ae.attributes, country: undefined }, rawNames: [ae.name],
+  };
+  for (const card of [us, ae, noRegion]) products.setProductToCache(card.id, card);
+  const cacheBefore = structuredClone(products.getProductCache());
+  const stock = imports.ingestWarehousePrices([{ name: "iPad 11 2025 128 Wi-Fi Pink US", price: "220" }]);
+  catalog.replaceCatalogSource("warehouse", stock.items);
+  assert.equal(getCatalogProducts({ role: "wholesale" })[0].id, us.id);
+
+  catalog.upsertCatalog(ae.id, "30000", "AAA-store", "🇦🇪");
+  for (const [role, price] of [
+    ["wholesale", "310"], ["manager_wholesale", "310"], ["manager_retail", "1280"],
+    ["admin", "30000"], ["superadmin", "30000"], ["retail", "1280"],
+  ] as const) {
+    const displayed = getCatalogProducts({ role });
+    assert.deepEqual(displayed.map(item => item.id), [ae.id]);
+    assert.equal(displayed[0].country, "🇦🇪");
+    assert.equal(displayed[0].price, price);
+    assert.equal(displayed[0].inWarehouse, role === "retail" ? undefined : true);
+  }
+  assert.deepEqual(products.getProductCache(), cacheBefore);
+  assert.deepEqual(catalog.getCatalogItem(us.id)?.offers, [{ source: "warehouse", price: "220", country: "🇺🇸" }]);
+  assert.deepEqual(catalog.getCatalogItem(ae.id)?.offers, [{ source: "AAA-store", price: "30000", country: "🇦🇪" }]);
+
+  const params = new URLSearchParams({ brand: ae.brand, category: ae.category, model: ae.model, region: "US" });
+  let responseBody = "";
+  handleProductsApi({ method: "GET", url: `/api/products/getproducts?${params}` } as IncomingMessage, {
+    writeHead: () => {},
+    setHeader: () => {},
+    end: (json: string) => { responseBody = json; },
+  } as unknown as ServerResponse);
+  assert.deepEqual(JSON.parse(responseBody).products.map((item: CachedProduct) => item.id), [us.id]);
+
+  catalog.replaceCatalogSource("AAA-store", [{
+    product: noRegion, rawNameForMatch: noRegion.rawNames[0], price: "30000", isNew: false,
+  }]);
+  const [regionless] = getCatalogProducts({ role: "wholesale" });
+  assert.equal(regionless.id, noRegion.id);
+  assert.equal(regionless.country, undefined);
+  assert.equal(regionless.inWarehouse, true);
+
+  catalog.clearCatalogSource("AAA-store");
+  const [warehouseOnly] = getCatalogProducts({ role: "wholesale" });
+  assert.equal(warehouseOnly.id, us.id);
+  assert.equal(warehouseOnly.country, "🇺🇸");
+  assert.equal(warehouseOnly.price, "230");
+});
+
+test("regionless iPad mini stock marks both regional and regionless price list cards", () => {
+  const stock: CachedProduct = {
+    id: "mini-stock", brand: "Apple", category: "Планшеты", model: "iPad mini 7",
+    name: "iPad mini 7 128 Wi-Fi Blue", attributes: { storage: "128", color: "Blue" },
+    rawNames: ["iPad mini 7 128 Wi-Fi Blue"],
+  };
+  const us: CachedProduct = {
+    ...stock, id: "mini-us", name: "Apple iPad mini 7 128 ГБ WiFi Blue US",
+    attributes: { ...stock.attributes, country: "🇺🇸" },
+    rawNames: ["iPad mini 7 128 Wi-Fi Blue 🇺🇸"],
+  };
+  for (const card of [us, stock]) products.setProductToCache(card.id, card);
+  const result = imports.ingestWarehousePrices([{ name: stock.name, price: "220" }]);
+  assert.deepEqual(result.items.map(item => item.product.id), [stock.id]);
+  catalog.replaceCatalogSource("warehouse", result.items);
+
+  for (const marketCard of [us, stock]) {
+    catalog.replaceCatalogSource("AAA-store", [{
+      product: marketCard, rawNameForMatch: marketCard.rawNames[0], price: "30000",
+      country: marketCard.attributes?.country, isNew: false,
+    }]);
+    for (const [role, price] of [["admin", "30000"], ["wholesale", "310"], ["manager_wholesale", "310"]] as const) {
+      const displayed = getCatalogProducts({ role });
+      assert.deepEqual(displayed.map(item => item.id), [marketCard.id]);
+      assert.equal(displayed[0].inWarehouse, true);
+      assert.equal(displayed[0].source, "AAA-store");
+      assert.equal(displayed[0].price, price);
+    }
+  }
+});
+
+test("cross-region stock matching excludes other devices and different iPad configurations", () => {
+  for (const [brand, category, stockName, marketName] of [
+    ["Samsung", "Планшеты", "Galaxy Tab S11 128", "Galaxy Tab S11 128"],
+    ["Apple", "Ноутбуки", "MacBook Air M5 512", "MacBook Air M5 512"],
+    ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 256 Wi-Fi Pink"],
+    ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 128 Cellular Pink"],
+    ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 128 Wi-Fi Blue"],
+  ]) {
+    for (const [id, name] of [["market", marketName], ["stock", stockName]]) {
+      products.setProductToCache(id, { id, brand, category, name, model: name, rawNames: [name] });
+    }
+    catalog.upsertCatalog("market", "30000", "AAA-store", "🇦🇪");
+    catalog.upsertCatalog("stock", "220", "warehouse", "🇺🇸");
+    const displayed = getCatalogProducts({ role: "wholesale" });
+    assert.equal(displayed.length, 2, marketName);
+    assert.equal(displayed.find(item => item.id === "market")?.inWarehouse, false, marketName);
+  }
+});
+
 test("legacy regionless alias cannot attach a different region to supplier product", async () => {
   products.getProductCache().clear();
   warehouseAppleRecognition();

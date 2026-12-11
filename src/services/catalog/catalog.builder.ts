@@ -1,5 +1,7 @@
 import {
   findPriceRule,
+  normalizeProductRegionCodes,
+  normalizeStorageInName,
   priceFormat,
   replaceStorageInName,
   toUsdPrice,
@@ -7,15 +9,30 @@ import {
 } from "../../utils";
 import { getProductFromCacheById } from "../products/products.service";
 import { findBestCatalogOffer, getCatalog } from "./catalog.service";
-import { ProductForUI, UserRole } from "../../types";
+import { CachedProduct, ProductForUI, UserRole } from "../../types";
 import { getPriceFormation, getRates } from "../price.service";
 import { getNamedIphoneDeviceModel } from "../products/iphone.models";
 
 const LAST_MARKET_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+function getAppleTabletWarehouseKey(product: CachedProduct): string | undefined {
+  if (product.brand !== "Apple" || product.category.toLowerCase() !== "планшеты") return;
+
+  const name = normalizeStorageInName(normalizeProductRegionCodes(product.name))
+    .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, " ")
+    .trim()
+    .toLowerCase()
+    .replace(/^apple\s+/, "")
+    .replace(/\bwi[\s-]*fi\b/g, "wifi")
+    .replace(/\b(\d+)\s*(?:gb|гб)(?![\p{L}\p{N}])/gu, "$1")
+    .replace(/\s+/g, " ");
+  return JSON.stringify([name, product.attributes?.sim, product.attributes?.activated === true]);
+}
+
 export function getCatalogProducts(options?: {
   role?: UserRole | "retail";
   includeOffers?: boolean;
+  includeRegionalWarehouseTablets?: boolean;
 }): ProductForUI[] {
   const role = options?.role;
   const isNoMarkupRole =
@@ -29,17 +46,34 @@ export function getCatalogProducts(options?: {
 
   const result: ProductForUI[] = [];
 
-  const catalogItems = getCatalog();
+  const catalogItems = getCatalog().flatMap(item => {
+    const cached = getProductFromCacheById(item.productId);
+    if (!cached) return [];
+    return [{
+      item,
+      cached,
+      tabletKey: getAppleTabletWarehouseKey(cached),
+      marketOffer: findBestCatalogOffer(item.offers, rates, false),
+      warehouseOffer: findBestCatalogOffer(item.offers, rates, true),
+    }];
+  });
+  const marketTablets = new Set<string>();
+  const warehouseTablets = new Set<string>();
+  for (const { tabletKey, marketOffer, warehouseOffer } of catalogItems) {
+    if (tabletKey === undefined) continue;
+    if (marketOffer) marketTablets.add(tabletKey);
+    if (warehouseOffer) warehouseTablets.add(tabletKey);
+  }
   const now = Date.now();
 
-  for (const item of catalogItems) {
-    const cached = getProductFromCacheById(item.productId);
-    if (!cached) continue;
+  for (const { item, cached, tabletKey, marketOffer, warehouseOffer } of catalogItems) {
+    // Показываем складское наличие на карточке из прайса с её собственным регионом.
+    if (!options?.includeRegionalWarehouseTablets &&
+      !marketOffer && tabletKey !== undefined && marketTablets.has(tabletKey)) continue;
     const namedModel = cached.brand === "Apple" ? getNamedIphoneDeviceModel(cached.name) : undefined;
     const category = namedModel ? "Смартфоны" : cached.category;
     const model = namedModel ?? cached.model;
-    const marketOffer = findBestCatalogOffer(item.offers, rates, false);
-    const selected = marketOffer ?? findBestCatalogOffer(item.offers, rates, true);
+    const selected = marketOffer ?? warehouseOffer;
     if (!selected) continue;
 
     const lastPriceUsd = item.lastMarketPrice?.priceUsd;
@@ -89,7 +123,10 @@ export function getCatalogProducts(options?: {
       source,
       hidden,
 
-      ...(canSeeWarehouse(role) && { inWarehouse: item.offers.some(offer => offer.source === "warehouse") }),
+      ...(canSeeWarehouse(role) && {
+        inWarehouse: item.offers.some(offer => offer.source === "warehouse") ||
+          (tabletKey !== undefined && warehouseTablets.has(tabletKey)),
+      }),
 
       ...(includeOffers && { offers: item.offers }),
     });
