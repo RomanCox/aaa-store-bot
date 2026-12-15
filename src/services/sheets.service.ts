@@ -170,11 +170,17 @@ export async function loadColorsFromConfig() {
 
 export async function loadWareHouse(): Promise<WarehousePriceRow[]> {
   const rows = await getSheet(Spreadsheet.Warehouse, "'склад'!A:H");
+  const decimal = (cell: unknown) => String(cell ?? "").replace(/\s/g, "").replace(",", ".");
+  const quantity = (cell: unknown) => {
+    const value = Number(decimal(cell));
+    return Number.isFinite(value) ? value : 0;
+  };
   return rows
-    .filter(row => Number(row[2]) > 0 || Number(row[4]) > 0)
+    .filter(row => quantity(row[2]) + quantity(row[5]) > 0)
     .map(row => ({
       name: String(row[0] ?? "").trim(),
-      price: String(row[3] ?? "").trim(),
+      warehouseCostUsd: decimal(row[3]),
+      price: decimal(row[4]),
     }));
 }
 

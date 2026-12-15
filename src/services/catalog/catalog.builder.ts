@@ -5,29 +5,32 @@ import {
   priceFormat,
   replaceStorageInName,
   toUsdPrice,
+  getPricingRole,
   canSeeWarehouse
 } from "../../utils";
 import { getProductFromCacheById } from "../products/products.service";
-import { findBestCatalogOffer, getCatalog } from "./catalog.service";
+import { findBestCatalogOffer, getCatalog, isSaturdayInMinsk, isTodayInMinsk } from "./catalog.service";
 import { CachedProduct, ProductForUI, UserRole } from "../../types";
 import { getPriceFormation, getRates } from "../price.service";
 import { getNamedIphoneDeviceModel } from "../products/iphone.models";
 
-const LAST_MARKET_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MINSK_WEEKDAY = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Minsk", weekday: "short" });
+export function withoutRegion(name: string) {
+  return normalizeProductRegionCodes(name).replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, " ").replace(/\s+/g, " ").trim();
+}
 
-function getAppleWarehouseKey(product: CachedProduct, category: string): string | undefined {
+export function getAppleWarehouseKey(product: CachedProduct): string | undefined {
   if (product.brand !== "Apple") return;
 
-  const name = normalizeStorageInName(normalizeProductRegionCodes(product.name))
-    .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, " ")
-    .trim()
+  const category = getNamedIphoneDeviceModel(product.name) ? "Смартфоны" : product.category;
+  const name = normalizeStorageInName(withoutRegion(product.name))
     .toLowerCase()
     .replace(/^apple\s+/, "")
     .replace(/\bwi[\s-]*fi\b/g, "wifi")
     .replace(/\b(\d+)\s*(?:gb|гб)(?![\p{L}\p{N}])/gu, "$1")
     .replace(/\s+/g, " ");
-  return JSON.stringify([category.toLowerCase(), name, product.attributes?.sim, product.attributes?.activated === true]);
+  const { storage, color, sim, activated } = product.attributes ?? {};
+  const memory = normalizeStorageInName(storage ?? "").toLowerCase().replace(/\s*(gb|гб)$/u, "").trim();
+  return JSON.stringify([category.toLowerCase(), name, memory, color?.trim().toLowerCase() || "", sim, activated === true]);
 }
 
 export function getCatalogProducts(options?: {
@@ -45,13 +48,13 @@ export function getCatalogProducts(options?: {
   const rates = getRates();
   const priceFormation = getPriceFormation();
   const now = Date.now();
-  const isSaturday = MINSK_WEEKDAY.format(now) === "Sat";
+  const isSaturday = isSaturdayInMinsk(now);
 
   const result: ProductForUI[] = [];
 
-  const catalogItems = getCatalog().flatMap(item => {
+  const catalogItems = getCatalog(true).flatMap(item => {
     const cached = getProductFromCacheById(item.productId);
-    if (!cached) return [];
+    if (!cached || (!item.offers.length && !isTodayInMinsk(item.lastMarketPrice?.observedAt, now))) return [];
     const namedModel = cached.brand === "Apple" ? getNamedIphoneDeviceModel(cached.name) : undefined;
     const category = namedModel ? "Смартфоны" : cached.category;
     const offers = isSaturday
@@ -63,44 +66,54 @@ export function getCatalogProducts(options?: {
       offers,
       category,
       model: namedModel ?? cached.model,
-      appleKey: getAppleWarehouseKey(cached, category),
-      marketOffer: findBestCatalogOffer(offers, rates, false),
+      key: getAppleWarehouseKey(cached) ?? cached.id,
       warehouseOffer: findBestCatalogOffer(offers, rates, true),
     }];
   });
-  const marketAppleKeys = new Set<string>();
-  const warehouseAppleKeys = new Set<string>();
-  for (const { appleKey, marketOffer, warehouseOffer } of catalogItems) {
-    if (appleKey === undefined) continue;
-    if (marketOffer) marketAppleKeys.add(appleKey);
-    if (warehouseOffer) warehouseAppleKeys.add(appleKey);
-  }
-  for (const { item, cached, offers, category, model, appleKey, marketOffer, warehouseOffer } of catalogItems) {
-    // Показываем складское наличие на карточке из прайса с её собственным регионом.
-    if (!options?.includeRegionalWarehouseAppleProducts &&
-      !marketOffer && appleKey !== undefined && marketAppleKeys.has(appleKey)) continue;
+  const warehouseKeys = new Set(catalogItems.filter(row => row.warehouseOffer).map(row => row.key));
+  const history = new Map<string, number>();
+  const marketKeys = new Set<string>();
+  const priced = catalogItems.map(row => {
+    const { key, item } = row;
+    const stocked = warehouseKeys.has(key);
+    const offers = stocked
+      ? row.offers.filter(o => o.source === "warehouse" || isTodayInMinsk(o.observedAt, now))
+      : row.offers;
+    const marketOffer = findBestCatalogOffer(offers, rates, false);
+    if (marketOffer) marketKeys.add(key);
+
+    // История региональной карточки доступна даже после удаления всех её предложений.
+    const last = item.lastMarketPrice;
+    if (stocked && last && isTodayInMinsk(last.observedAt, now) &&
+      (!isSaturday || last.source === "AAA-store") && Number.isFinite(last.priceUsd) && last.priceUsd > 0) {
+      history.set(key, Math.min(history.get(key) ?? Infinity, last.priceUsd));
+    }
+    return { ...row, offers, marketOffer };
+  });
+
+  for (const { cached, offers, category, model, key, marketOffer, warehouseOffer } of priced) {
+    if (!options?.includeRegionalWarehouseAppleProducts && !marketOffer && marketKeys.has(key)) continue;
     const selected = marketOffer ?? warehouseOffer;
     if (!selected) continue;
 
-    const lastPriceUsd = !isSaturday || item.lastMarketPrice?.source === "AAA-store"
-      ? item.lastMarketPrice?.priceUsd
-      : undefined;
-    const lastPriceAge = now - Date.parse(item.lastMarketPrice?.observedAt ?? "");
-    const basePrice = !marketOffer && lastPriceUsd !== undefined &&
-      Number.isFinite(lastPriceUsd) && lastPriceUsd > 0 &&
-      lastPriceAge >= 0 && lastPriceAge <= LAST_MARKET_PRICE_MAX_AGE_MS
-      ? String(lastPriceUsd)
-      : selected.offer.price;
+    const lastPrice = marketOffer ? undefined : history.get(key);
+    const useOpt = !marketOffer && lastPrice === undefined;
     const source = selected.offer.source;
+    const basePrice = lastPrice === undefined ? selected.offer.price : String(lastPrice);
     let country = selected.offer.country;
     if (cached.brand === 'Apple' && category === 'Смартфоны') {
       country = undefined;
     }
 
-    const price = isNoMarkupRole
+    // OPT уже включает оптовую наценку. Для розницы восстанавливаем входящую цену.
+    const priceUsd = toUsdPrice(Number(basePrice), rates, source);
+    const wholesaleMarkup = findPriceRule(priceUsd, category, cached.brand, "wholesale", priceFormation, cached.name);
+    const basePriceUSD = useOpt ? priceUsd - wholesaleMarkup : priceUsd;
+    const adminPrice = useOpt ? selected.offer.warehouseCostUsd ?? basePrice : basePrice;
+    const price = isNoMarkupRole ? adminPrice : useOpt && getPricingRole(role) === "wholesale"
       ? basePrice
       : priceFormat(
-        basePrice,
+        useOpt ? String(basePriceUSD) : basePrice,
         rates,
         priceFormation,
         category,
@@ -110,9 +123,8 @@ export function getCatalogProducts(options?: {
         cached.name
       );
 
-    const basePriceUSD = toUsdPrice(Number(basePrice), rates, source);
     const hidden =
-      !findPriceRule(basePriceUSD, category, cached.brand, "wholesale", priceFormation, cached.name) &&
+      !wholesaleMarkup &&
       !findPriceRule(basePriceUSD, category, cached.brand, "retail", priceFormation, cached.name);
 
     result.push({
@@ -132,8 +144,7 @@ export function getCatalogProducts(options?: {
       hidden,
 
       ...(canSeeWarehouse(role) && {
-        inWarehouse: offers.some(offer => offer.source === "warehouse") ||
-          (appleKey !== undefined && warehouseAppleKeys.has(appleKey)),
+        inWarehouse: warehouseKeys.has(key),
       }),
 
       ...(includeOffers && { offers }),

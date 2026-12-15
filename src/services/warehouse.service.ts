@@ -25,7 +25,11 @@ function parseWarehouse(data: unknown): WarehousePriceRow[] {
   )) {
     throw new Error("Неверный формат warehouse.json");
   }
-  return data.map(row => ({ name: row.name, price: row.price }));
+  return data.map(row => ({
+    name: row.name,
+    price: row.price,
+    ...(typeof row.warehouseCostUsd === "string" && { warehouseCostUsd: row.warehouseCostUsd }),
+  }));
 }
 
 export function loadWarehouseFromFile() {

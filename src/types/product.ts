@@ -2,11 +2,13 @@ export type PriceListType = "AAA-store" | "Today there tomorrow here" | "warehou
 
 // Только доступные складские позиции: количество не хранится в каталоге.
 export interface WarehousePriceRow {
+	warehouseCostUsd?: string;
 	name: string;
 	price: string;
 }
 
 export interface IngestItem {
+	warehouseCostUsd?: string;
 	product: CachedProduct;
 	price: string;
 	rawNameForMatch: string;
@@ -97,6 +99,8 @@ export interface UpsertProductInput {
 }
 
 interface OfferType {
+	warehouseCostUsd?: string;
+	observedAt?: string;
 	price: string;
 	source: PriceListType;
 	country?: string;

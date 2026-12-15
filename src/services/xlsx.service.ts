@@ -115,9 +115,11 @@ export function ingestWarehousePrices(rows: WarehousePriceRow[], cache: Readonly
 
     const existing = items.get(product.id);
     if (!existing || price < Number(existing.price)) {
+      const cost = Number(row.warehouseCostUsd);
       items.set(product.id, {
         product,
         price: String(price),
+        ...(Number.isFinite(cost) && cost > 0 && { warehouseCostUsd: String(cost) }),
         rawNameForMatch,
         isNew: false,
         country,

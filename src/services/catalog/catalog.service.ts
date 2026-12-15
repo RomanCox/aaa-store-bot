@@ -18,6 +18,19 @@ export function findBestCatalogOffer(offers: CatalogItem["offers"], rates: Rates
   return best;
 }
 
+const minskDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Minsk" });
+
+const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Minsk", weekday: "short" });
+
+export function isSaturdayInMinsk(now: number) {
+  return weekday.format(now) === "Sat";
+}
+
+export function isTodayInMinsk(date: string | null | undefined, now: number) {
+  const time = Date.parse(date ?? "");
+  return time <= now && minskDate.format(time) === minskDate.format(now);
+}
+
 // ---------------- LOAD/SAVE ----------------
 
 export function loadCatalog() {
@@ -75,21 +88,24 @@ export function replaceCatalogSource(source: PriceListType, items: IngestItem[])
     for (const item of items) affected.add(item.product.id);
   }
 
+  const now = Date.now();
+  const saturday = isSaturdayInMinsk(now);
   clearCatalogSource(source);
   for (const item of items) {
-    upsertCatalog(item.product.id, item.price, source, item.country);
+    upsertCatalog(item.product.id, item.price, source, item.country, now, item.warehouseCostUsd);
   }
 
-  const observedAt = new Date(Date.now()).toISOString();
   for (const id of affected) {
     const item = catalog.get(id);
     if (!item) continue;
-    const current = findBestCatalogOffer(item.offers, rates, false);
+    const current = findBestCatalogOffer(
+      item.offers.filter(offer => isTodayInMinsk(offer.observedAt, now) &&
+        (!saturday || offer.source === "AAA-store")), rates, false
+    );
     if (!current) continue;
-    const imported = findBestCatalogOffer(item.offers.filter(offer => offer.source === source), rates, false);
     item.lastMarketPrice = {
       priceUsd: Math.round(current.priceUsd),
-      observedAt: imported ? observedAt : item.lastMarketPrice?.observedAt ?? null,
+      observedAt: current.offer.observedAt!,
       source: current.offer.source,
     };
   }
@@ -102,7 +118,14 @@ export function upsertCatalog(
   price: string,
   source: PriceListType,
   country?: string,
+  now = Date.now(),
+  warehouseCostUsd?: string,
 ) {
+  const offer = {
+    price, source, country,
+    ...(source !== "warehouse" && { observedAt: new Date(now).toISOString() }),
+    ...(source === "warehouse" && warehouseCostUsd && { warehouseCostUsd }),
+  };
   const existing = catalog.get(productId);
 
   if (existing) {
@@ -110,27 +133,27 @@ export function upsertCatalog(
       existing.offers = [];
     }
 
-    const existingOffer = existing.offers.find(
+    const offerIndex = existing.offers.findIndex(
       o => o.source === source && o.country === country
     );
 
-    if (existingOffer) {
-      existingOffer.price = price;
+    if (offerIndex >= 0) {
+      existing.offers[offerIndex] = offer;
     } else {
-      existing.offers.push({ price, source,country });
+      existing.offers.push(offer);
     }
   } else {
     catalog.set(productId, {
       productId,
-      offers: [{ price, source, country }],
+      offers: [offer],
     });
   }
 }
 
 // ---------------- GET ----------------
 
-export function getCatalog(): CatalogItem[] {
-  return Array.from(catalog.values()).filter(item => item.offers.length > 0);
+export function getCatalog(includeHistory = false): CatalogItem[] {
+  return Array.from(catalog.values()).filter(item => includeHistory || item.offers.length > 0);
 }
 
 export function getCatalogItem(productId: string) {

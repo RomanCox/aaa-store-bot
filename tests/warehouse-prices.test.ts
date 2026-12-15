@@ -250,7 +250,7 @@ test("Saturday in Minsk excludes the closed supplier from catalog prices and war
   assert.equal(catalog.getCatalogItem(product.id)?.offers.length, 2);
 
   clock.mock.mockImplementation(() => Date.parse("2026-12-12T21:00:00Z"));
-  assert.deepEqual(displayed().map(item => item.price), ["280", "280", "280"]);
+  assert.deepEqual(displayed().map(item => item.price), ["280", "200", "280"]);
 });
 
 test("products API filters cached variants and returns retail BYN prices", () => {
@@ -299,26 +299,30 @@ test("products API filters cached variants and returns retail BYN prices", () =>
 
   const observedAt = catalog.getCatalogItem(product.id)!.lastMarketPrice!.observedAt!;
   mock.method(Date, "now", () => Date.parse(observedAt) + 24 * 60 * 60 * 1000 + 1);
-  assert.equal(request(`${path}?${required}&color=Black`).body.products[0].price, 810);
+  assert.equal(request(`${path}?${required}&color=Black`).body.products[0].price, 780);
 });
 
-test("Google loader keeps positive stock in either column and returns A/D without quantity", async () => {
+test("Google loader requires C + F > 0 and reads cost from D and OPT from E", async () => {
   sheetRows = [
-    ["Название", "", "ЕД", "Цена", "NE"],
-    ["ed-only", "", 2, 123.45],
-    ["ne-only", "", "", 234.56, "3"],
-    ["positive-ne", "", -5, 345.67, 1],
-    ["both", "", 1, 456.78, 2],
-    ["zero", "", 0, 100, 0],
-    ["negative", "", -1, 100],
-    ["bad", "", "?", 100, "?"],
-    ["empty", "", "", 100, ""],
+    ["Название", "", "ЕД", "Цена", "OPT", "NE"],
+    ["ed-only", "", 2, 100, "123,45"],
+    ["ne-only", "", "", 100, 234.56, "3"],
+    ["negative-total", "", -5, 100, 345.67, 1],
+    ["cancelled", "", 2, 100, 300, -2],
+    ["positive-total", "", -1, 100, 310, 2],
+    ["missing-c", "", "?", 100, 320, 1],
+    ["both", "", 1, 100, 456.78, 2],
+    ["zero", "", 0, 100, 500, 0],
+    ["negative", "", -1, 100, 500],
+    ["bad", "", "?", 100, 500, "?"],
+    ["empty", "", "", 100, 500, ""],
   ];
   assert.deepEqual(await sheets.loadWareHouse(), [
-    { name: "ed-only", price: "123.45" },
-    { name: "ne-only", price: "234.56" },
-    { name: "positive-ne", price: "345.67" },
-    { name: "both", price: "456.78" },
+    { name: "ed-only", warehouseCostUsd: "100", price: "123.45" },
+    { name: "ne-only", warehouseCostUsd: "100", price: "234.56" },
+    { name: "positive-total", warehouseCostUsd: "100", price: "310" },
+    { name: "missing-c", warehouseCostUsd: "100", price: "320" },
+    { name: "both", warehouseCostUsd: "100", price: "456.78" },
   ]);
   assert.equal(sheetCalls.length, 1);
   assert.equal(sheetCalls[0].range, "'склад'!A:H");
@@ -461,7 +465,7 @@ test("saved warehouse offers load locally with the existing JSON schema", () => 
   });
   catalog.loadCatalog();
   assert.deepEqual(catalog.getCatalogItem(product.id)?.offers, [
-    { price: "250.75", source: "warehouse" }, { price: "30000", source: "AAA-store" },
+    { price: "250.75", source: "warehouse" }, { price: "30000", source: "AAA-store", observedAt: new Date(Date.now()).toISOString() },
   ]);
   assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
   assert.equal(sheetCalls.length, 0);
@@ -504,21 +508,19 @@ test("warehouse falls back to its own price when the last supplier price expires
   catalog.replaceCatalogSource("AAA-store", [{ ...row, price: "30000" }]);
   catalog.replaceCatalogSource("Today there tomorrow here", [{ ...row, price: "280" }]);
   catalog.replaceCatalogSource("warehouse", [{ ...row, price: "200" }]);
-  const observedAt = catalog.getCatalogItem(product.id)!.lastMarketPrice!.observedAt!;
-  const expiresAt = Date.parse(observedAt) + 24 * 60 * 60 * 1000;
-  const now = mock.method(Date, "now", () => expiresAt + 1);
-
+  const clock = mock.method(Date, "now", () => Date.parse("2026-12-10T20:59:59Z"));
   catalog.replaceCatalogSource("Today there tomorrow here", []);
-  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt, source: "AAA-store" });
   assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
-  catalog.replaceCatalogSource("AAA-store", []);
-
-  now.mock.mockImplementation(() => expiresAt);
-  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
-  now.mock.mockImplementation(() => expiresAt + 1);
+  clock.mock.mockImplementation(() => Date.parse("2026-12-10T21:00:00Z"));
   assert.equal(getCatalogProductById(product.id, "admin")?.price, "200");
-  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "210");
-  assert.equal(getCatalogProductById(product.id, "retail")?.price, "660");
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "200");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "630");
+
+  // Вчерашняя AAA дешевле, но импорт второго прайса не обновляет её дату.
+  catalog.replaceCatalogSource("Today there tomorrow here", [{ ...row, price: "350" }]);
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "360");
+  catalog.replaceCatalogSource("Today there tomorrow here", []);
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "360");
 });
 
 test("legacy supplier offer is preserved but ignored for pricing when its date is unknown", () => {
@@ -526,7 +528,7 @@ test("legacy supplier offer is preserved but ignored for pricing when its date i
   catalog.upsertCatalog(product.id, "200", "warehouse");
   catalog.replaceCatalogSource("AAA-store", []);
   assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt: null, source: "AAA-store" });
-  assert.equal(getCatalogProductById(product.id, "retail")?.price, "660");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "630");
 });
 
 for (const [rub, usd, warehouse, source, price] of [
@@ -549,8 +551,8 @@ test("warehouse-only products appear in the catalog with role-based prices", () 
   catalog.upsertCatalog(product.id, "250.4", "warehouse");
   assert.equal(catalog.getCatalogItem(product.id)?.offers[0].price, "250.4");
   for (const [role, price] of [
-    ["wholesale", "260"], ["manager_wholesale", "260"],
-    ["retail", "810"], ["manager_retail", "810"],
+    ["wholesale", "250.4"], ["manager_wholesale", "250.4"],
+    ["retail", "780"], ["manager_retail", "780"],
     ["admin", "250.4"], ["superadmin", "250.4"],
   ] as const) {
     const selected = getCatalogProductById(product.id, role);
@@ -566,7 +568,7 @@ test("invalid offers and unusable RUB conversion cannot win minimum selection", 
   catalog.upsertCatalog(product.id, "10000", "AAA-store");
   mock.method(priceService, "getRates", () => ({ ...rates, rub_to_usd: 0 }));
   assert.equal(getCatalogProductById(product.id, "wholesale")?.source, "warehouse");
-  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "260");
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "250");
   catalog.upsertCatalog(product.id, "0", "warehouse");
   assert.deepEqual(getCatalogProducts({ role: "wholesale" }), []);
 });
@@ -616,7 +618,7 @@ test("update button loads warehouse; failed read keeps saved warehouse prices", 
   mock.method(sheets, "loadBrandsFromConfig", async () => {});
   mock.method(sheets, "loadColorsFromConfig", async () => {});
   mock.method(configReport, "sendConfigChangesReport", async () => {});
-  sheetRows = [[product.rawNames[0], "", 1, 250]];
+  sheetRows = [[product.rawNames[0], "", 1, 190, 250]];
   registerCallbacks(bot);
   const query = { id: "q", data: CALLBACK_TYPE.RENEW_PRICE, from: { id: 10 }, message: { chat: { id: 10 } } };
   await handlers.callback_query(query);
@@ -632,9 +634,12 @@ test("update button loads warehouse; failed read keeps saved warehouse prices", 
 });
 
 test("config loader persists filtered warehouse rows in memory/JSON including unmatched names", async () => {
-  sheetRows = [[product.rawNames[0], "", 1, 250], ["unknown", "", 2, 100], ["zero", "", 0, 1]];
+  sheetRows = [[product.rawNames[0], "", 1, 190, 250], ["unknown", "", 2, 90, 100], ["zero", "", 0, 1]];
   await sheets.loadWarehouseFromConfig();
-  const expected = [{ name: product.rawNames[0], price: "250" }, { name: "unknown", price: "100" }];
+  const expected = [
+    { name: product.rawNames[0], warehouseCostUsd: "190", price: "250" },
+    { name: "unknown", warehouseCostUsd: "90", price: "100" },
+  ];
   assert.deepEqual(warehouseService.getWarehouse(), expected);
   assert.deepEqual(saveWarehouseFile.mock.calls[0].arguments, [WAREHOUSE_PATH, expected]);
   assert.equal(catalog.getCatalogItem(product.id)?.offers[0].price, "250");
@@ -1454,7 +1459,7 @@ test("creation triggered by update button reports AI cost using existing admin r
   mock.method(sheets, "loadBrandsFromConfig", async () => {});
   mock.method(sheets, "loadColorsFromConfig", async () => {});
   mock.method(configReport, "sendConfigChangesReport", async () => {});
-  sheetRows = [["iPhone 17 256 Black Esim", "", 1, 250]];
+  sheetRows = [["iPhone 17 256 Black Esim", "", 1, 190, 250]];
   registerCallbacks(bot);
   await handlers.callback_query({ id: "q", data: CALLBACK_TYPE.RENEW_PRICE, from: { id: 10 }, message: { chat: { id: 10 } } });
   assert.equal(products.getProductCache().size, 1);
@@ -1520,7 +1525,7 @@ test("Apple tablet market listing keeps its ID and region while showing stock fr
   }
   assert.deepEqual(products.getProductCache(), cacheBefore);
   assert.deepEqual(catalog.getCatalogItem(us.id)?.offers, [{ source: "warehouse", price: "220", country: "🇺🇸" }]);
-  assert.deepEqual(catalog.getCatalogItem(ae.id)?.offers, [{ source: "AAA-store", price: "30000", country: "🇦🇪" }]);
+  assert.deepEqual(catalog.getCatalogItem(ae.id)?.offers, [{ source: "AAA-store", price: "30000", country: "🇦🇪", observedAt: new Date(Date.now()).toISOString() }]);
 
   const params = new URLSearchParams({ brand: ae.brand, category: ae.category, model: ae.model, region: "US" });
   let responseBody = "";
@@ -1543,7 +1548,7 @@ test("Apple tablet market listing keeps its ID and region while showing stock fr
   const [warehouseOnly] = getCatalogProducts({ role: "wholesale" });
   assert.equal(warehouseOnly.id, us.id);
   assert.equal(warehouseOnly.country, "🇺🇸");
-  assert.equal(warehouseOnly.price, "230");
+  assert.equal(warehouseOnly.price, "310");
 });
 
 test("regionless iPad mini stock marks both regional and regionless price list cards", () => {
@@ -1720,4 +1725,88 @@ test("warehouse lookup converts region codes and keeps storage units intact", ()
   assert.deepEqual(result.skipped, []);
   assert.equal(imports.ingestWarehousePrices([{ name: `${name} 🇷🇺`, price: "900" }]).items[0].product.id, "🇷🇺");
   assert.equal(imports.ingestWarehousePrices([{ name: `${name} GB`, price: "900" }]).items.length, 0);
+});
+
+test("site CSV groups Apple regions, uses retail prices and keeps unavailable configurations", () => {
+  const { getSiteProducts, exportToCsv } = loadTestModule("../src/services/catalog/catalog.export") as typeof import("../src/services/catalog/catalog.export");
+  const base = { ...product, id: "ipad", name: "iPad Air 1TB LTE Grey", category: "Планшеты",
+    model: "iPad Air", attributes: { color: "Grey", storage: "1TB" } };
+  const vn = { ...base, id: "vn", name: base.name + " 🇻🇳", attributes: { ...base.attributes, country: "🇻🇳" } };
+  const us = { ...base, id: "us", name: base.name + " US", attributes: { ...base.attributes, country: "🇺🇸" } };
+  const dual = { ...product, id: "dual", attributes: { ...product.attributes, sim: "Dual SIM" } };
+  for (const card of [vn, us, base, dual, { ...product, id: "other", brand: "Samsung" }]) products.setProductToCache(card.id, card);
+  const rows = () => getSiteProducts(getCatalogProducts({ role: "retail" }));
+  catalog.upsertCatalog(vn.id, "300", "Today there tomorrow here");
+  catalog.upsertCatalog(us.id, "200", "Today there tomorrow here");
+  assert.deepEqual(rows().map(p => [p.id, p.price, p.available]), [
+    ["iphone", "0", false], ["ipad", "660", true], ["dual", "0", false],
+  ]);
+  const csv = exportToCsv(rows());
+  assert.match(csv, /,available\n/);
+  assert.doesNotMatch(csv, /🇻🇳|🇺🇸| US|Samsung/);
+  assert.match(csv, /"false"/);
+  catalog.clearCatalogSource("Today there tomorrow here");
+  assert.ok(rows().every(p => !p.available && p.price === "0"));
+  catalog.upsertCatalog(base.id, "200", "warehouse");
+  assert.equal(rows().find(p => p.id === base.id)?.price, "630");
+});
+
+test("regional supplier history prices regionless warehouse stock until Minsk midnight", () => {
+  const regional = { ...product, id: "regional", name: product.name + " 🇻🇳" };
+  products.setProductToCache(regional.id, regional);
+  catalog.replaceCatalogSource("Today there tomorrow here", [
+    { product: regional, rawNameForMatch: regional.name, isNew: false, price: "310" },
+  ]);
+  catalog.replaceCatalogSource("Today there tomorrow here", []);
+  catalog.upsertCatalog(product.id, "200", "warehouse");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "990");
+  mock.method(Date, "now", () => Date.parse("2026-12-10T21:00:00Z"));
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "630");
+});
+
+test("site SKU reproduces both regionless ID formats without an existing regionless card", () => {
+  const { getSiteProducts } = loadTestModule("../src/services/catalog/catalog.export") as typeof import("../src/services/catalog/catalog.export");
+  const { generateId } = loadTestModule("../src/services/products/productId") as typeof import("../src/services/products/productId");
+  const name = "iPad Air 1TB LTE Grey";
+  const input = { brand: "Apple", category: "Планшеты", model: "iPad Air", storage: "1TB", color: "Grey" };
+  for (const rawName of [name, undefined]) {
+    const cards = ["🇻🇳", "🇺🇸"].map(country => ({
+      ...input, id: generateId({ ...input, rawName, country }), name: name + " " + country,
+      attributes: { storage: input.storage, color: input.color, country }, rawNames: [name + " " + country],
+    }));
+    const rows = getSiteProducts([], cards);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].id, generateId({ ...input, rawName }));
+    assert.equal(rows[0].country, undefined);
+    assert.doesNotMatch(rows[0].name, /🇻🇳|🇺🇸/);
+  }
+  const variants = [{ color: "Blue" }, { storage: "512GB" }, { activated: true }];
+  assert.equal(getSiteProducts([], [product, ...variants.map((attrs, i) => ({
+    ...product, id: String(i), attributes: { ...product.attributes, ...attrs },
+  }))]).length, 4);
+});
+
+test("warehouse cost is for admins only, survives restart and yields to today's supplier price", async () => {
+  sheetRows = [[product.rawNames[0], "", 2, "190,50", 250], [product.rawNames[0], "", 1, 180, 260]];
+  await sheets.loadWarehouseFromConfig();
+  const saved = JSON.stringify(warehouseService.getWarehouse());
+  catalog.clearCatalogSource("warehouse");
+  mock.method(fs, "existsSync", () => true);
+  mock.method(fs, "readFileSync", () => saved);
+  warehouseService.loadWarehouseFromFile();
+  for (const role of ["admin", "superadmin"] as const) {
+    const item = getCatalogProductById(product.id, role);
+    assert.equal(item?.price, "190.5");
+    assert.equal(item?.inWarehouse, true);
+  }
+  assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "250");
+  assert.equal(getCatalogProductById(product.id, "retail")?.price, "780");
+  catalog.replaceCatalogSource("Today there tomorrow here", [
+    { product, rawNameForMatch: product.name, isNew: false, price: "220" },
+  ]);
+  assert.equal(getCatalogProductById(product.id, "admin")?.price, "220");
+  catalog.replaceCatalogSource("Today there tomorrow here", []);
+  assert.equal(getCatalogProductById(product.id, "superadmin")?.price, "220");
+  mock.method(Date, "now", () => Date.parse("2026-12-10T21:00:00Z"));
+  assert.equal(getCatalogProductById(product.id, "admin")?.price, "190.5");
 });

@@ -3,7 +3,7 @@ import { ProductForUI, SECTION } from "../types";
 import { renderScreen } from "../render/renderScreen";
 import { CATALOG_TEXTS } from "../texts";
 import { getChatState, getSectionState } from "../state/chat.state";
-import { exportToCsv, generateProductsXlsx } from "../services/catalog/catalog.export";
+import { exportToCsv, generateProductsXlsx, getSiteProducts } from "../services/catalog/catalog.export";
 import fs from "fs";
 import { getCatalogProducts } from "../services/catalog/catalog.builder";
 import { saveCsvToFile } from "../utils";
@@ -43,9 +43,7 @@ export async function sendPriceList(
 export function generateRetailCsv(): void {
   const products = getCatalogProducts({role: "retail"});
 
-  const visibleProducts = products.filter(p => !p.hidden);
-
-  const csv = exportToCsv(visibleProducts);
+  const csv = exportToCsv(getSiteProducts(products));
 
   saveCsvToFile(csv);
 }
