@@ -23,6 +23,7 @@ Package manager: `pnpm@11.5.2` из `package.json`, lock-файл — `pnpm-lock
 | Команда | Основание и статус на 2026-11-17 |
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Обычная установка по имеющемуся lock-файлу; отдельного install-script нет. Не выполнялась. Требует разрешённой установки зависимостей. |
+| `node node_modules/typescript/bin/tsc -p tests --noEmit` | Проверка типов всех `tests/**/*.test.ts` по `tests/tsconfig.json` без записи в `dist`. Выполнена успешно. |
 | `pnpm exec tsc --noEmit` | Проверка по `tsconfig.json`, отдельного script нет. Эквивалент `node node_modules/typescript/bin/tsc --noEmit` выполнен успешно. Сам `pnpm exec` не проверялся. |
 | `node -r ts-node/register --test tests/warehouse-prices.test.ts` | Тесты склада, менеджерских ролей и регрессии XLSX/корзины; без внешних сервисов и рабочих файлов. Результаты — в архитектуре. |
 | `node -r ts-node/register --test tests/admin-helper.test.ts tests/warehouse-prices.test.ts tests/ai-response.test.ts tests/iphone-duo-migration.test.ts` | Выполнено успешно: 133 теста, включая 20 тестов хелпера; сеть/Telegram/Google изолированы, миграция — на временных файлах. |
