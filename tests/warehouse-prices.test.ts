@@ -165,6 +165,7 @@ let saveCatalog: any;
 let saveWarehouseFile: any;
 
 beforeEach(() => {
+  mock.method(Date, "now", () => Date.parse("2026-12-10T12:00:00Z"));
   messages = [];
   handlers = {};
   sheetRows = [];
@@ -207,6 +208,50 @@ beforeEach(() => {
   setChatState(10, { mode: "idle", sections: { [SECTION.CART]: { flowStep: "main", currentOrder: [] } } as any });
 });
 afterEach(() => mock.restoreAll());
+
+test("Instax camera matches its markup regardless of brand casing", () => {
+  const camera = {
+    id: "instax", brand: "instax", category: "Камеры", model: "Mini Evo",
+    name: "Instax Mini Evo Black", rawNames: ["Instax Mini Evo Black"],
+  };
+  products.setProductToCache(camera.id, camera);
+  catalog.upsertCatalog(camera.id, "18700", "AAA-store");
+  mock.method(priceService, "getPriceFormation", () => [
+    { category: "Камеры", brand: "Insta", prices: [{ type: "wholesale", value: 20 }] },
+    { category: "Камеры", brand: "Instax", prices: [{ type: "wholesale", value: 10 }] },
+  ]);
+  const [displayed] = getCatalogProducts({ role: "wholesale" });
+  assert.equal(displayed.hidden, false);
+  assert.equal(displayed.price, String(Math.round(18700 / rates.rub_to_usd + 10)));
+  assert.equal(products.getProductFromCacheById(camera.id)?.brand, "instax");
+});
+
+test("Saturday in Minsk excludes the closed supplier from catalog prices and warehouse fallback", () => {
+  const warehouseOnly = { ...product, id: "warehouse-fallback" };
+  const supplierOnly = { ...product, id: "closed-supplier-only" };
+  for (const card of [warehouseOnly, supplierOnly]) products.setProductToCache(card.id, card);
+  const row = { product, rawNameForMatch: product.rawNames[0], price: "280", isNew: false };
+  const clock = mock.method(Date, "now", () => Date.parse("2026-12-11T20:59:59Z"));
+  catalog.replaceCatalogSource("Today there tomorrow here", [
+    row, { ...row, product: warehouseOnly }, { ...row, product: supplierOnly },
+  ]);
+  catalog.upsertCatalog(product.id, "30000", "AAA-store");
+  catalog.upsertCatalog(warehouseOnly.id, "200", "warehouse");
+
+  const displayed = () => getCatalogProducts({ role: "admin", includeOffers: true });
+  assert.equal(displayed().find(item => item.id === product.id)?.price, "280");
+
+  clock.mock.mockImplementation(() => Date.parse("2026-12-11T21:00:00Z"));
+  const saturday = displayed();
+  assert.deepEqual(saturday.map(({ id, price, source }) => [id, price, source]), [
+    [product.id, "30000", "AAA-store"], [warehouseOnly.id, "200", "warehouse"],
+  ]);
+  assert.deepEqual(saturday[0].offers?.map(offer => offer.source), ["AAA-store"]);
+  assert.equal(catalog.getCatalogItem(product.id)?.offers.length, 2);
+
+  clock.mock.mockImplementation(() => Date.parse("2026-12-12T21:00:00Z"));
+  assert.deepEqual(displayed().map(item => item.price), ["280", "280", "280"]);
+});
 
 test("products API filters cached variants and returns retail BYN prices", () => {
   const white = {
@@ -464,7 +509,7 @@ test("warehouse falls back to its own price when the last supplier price expires
   const now = mock.method(Date, "now", () => expiresAt + 1);
 
   catalog.replaceCatalogSource("Today there tomorrow here", []);
-  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt });
+  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt, source: "AAA-store" });
   assert.equal(getCatalogProductById(product.id, "wholesale")?.price, "310");
   catalog.replaceCatalogSource("AAA-store", []);
 
@@ -480,7 +525,7 @@ test("legacy supplier offer is preserved but ignored for pricing when its date i
   catalog.upsertCatalog(product.id, "30040", "AAA-store");
   catalog.upsertCatalog(product.id, "200", "warehouse");
   catalog.replaceCatalogSource("AAA-store", []);
-  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt: null });
+  assert.deepEqual(catalog.getCatalogItem(product.id)?.lastMarketPrice, { priceUsd: 300, observedAt: null, source: "AAA-store" });
   assert.equal(getCatalogProductById(product.id, "retail")?.price, "660");
 });
 

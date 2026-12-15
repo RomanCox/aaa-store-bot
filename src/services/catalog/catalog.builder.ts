@@ -14,6 +14,7 @@ import { getPriceFormation, getRates } from "../price.service";
 import { getNamedIphoneDeviceModel } from "../products/iphone.models";
 
 const LAST_MARKET_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MINSK_WEEKDAY = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Minsk", weekday: "short" });
 
 function getAppleTabletWarehouseKey(product: CachedProduct): string | undefined {
   if (product.brand !== "Apple" || product.category.toLowerCase() !== "планшеты") return;
@@ -43,18 +44,24 @@ export function getCatalogProducts(options?: {
 
   const rates = getRates();
   const priceFormation = getPriceFormation();
+  const now = Date.now();
+  const isSaturday = MINSK_WEEKDAY.format(now) === "Sat";
 
   const result: ProductForUI[] = [];
 
   const catalogItems = getCatalog().flatMap(item => {
     const cached = getProductFromCacheById(item.productId);
     if (!cached) return [];
+    const offers = isSaturday
+      ? item.offers.filter(offer => offer.source !== "Today there tomorrow here")
+      : item.offers;
     return [{
       item,
       cached,
+      offers,
       tabletKey: getAppleTabletWarehouseKey(cached),
-      marketOffer: findBestCatalogOffer(item.offers, rates, false),
-      warehouseOffer: findBestCatalogOffer(item.offers, rates, true),
+      marketOffer: findBestCatalogOffer(offers, rates, false),
+      warehouseOffer: findBestCatalogOffer(offers, rates, true),
     }];
   });
   const marketTablets = new Set<string>();
@@ -64,9 +71,7 @@ export function getCatalogProducts(options?: {
     if (marketOffer) marketTablets.add(tabletKey);
     if (warehouseOffer) warehouseTablets.add(tabletKey);
   }
-  const now = Date.now();
-
-  for (const { item, cached, tabletKey, marketOffer, warehouseOffer } of catalogItems) {
+  for (const { item, cached, offers, tabletKey, marketOffer, warehouseOffer } of catalogItems) {
     // Показываем складское наличие на карточке из прайса с её собственным регионом.
     if (!options?.includeRegionalWarehouseTablets &&
       !marketOffer && tabletKey !== undefined && marketTablets.has(tabletKey)) continue;
@@ -76,7 +81,9 @@ export function getCatalogProducts(options?: {
     const selected = marketOffer ?? warehouseOffer;
     if (!selected) continue;
 
-    const lastPriceUsd = item.lastMarketPrice?.priceUsd;
+    const lastPriceUsd = !isSaturday || item.lastMarketPrice?.source === "AAA-store"
+      ? item.lastMarketPrice?.priceUsd
+      : undefined;
     const lastPriceAge = now - Date.parse(item.lastMarketPrice?.observedAt ?? "");
     const basePrice = !marketOffer && lastPriceUsd !== undefined &&
       Number.isFinite(lastPriceUsd) && lastPriceUsd > 0 &&
@@ -124,11 +131,11 @@ export function getCatalogProducts(options?: {
       hidden,
 
       ...(canSeeWarehouse(role) && {
-        inWarehouse: item.offers.some(offer => offer.source === "warehouse") ||
+        inWarehouse: offers.some(offer => offer.source === "warehouse") ||
           (tabletKey !== undefined && warehouseTablets.has(tabletKey)),
       }),
 
-      ...(includeOffers && { offers: item.offers }),
+      ...(includeOffers && { offers }),
     });
   }
 

@@ -105,7 +105,7 @@ interface OfferType {
 export interface CatalogItem {
 	productId: string;
 	offers: OfferType[];
-	lastMarketPrice?: { priceUsd: number; observedAt: string | null };
+	lastMarketPrice?: { priceUsd: number; observedAt: string | null; source?: PriceListType };
 }
 
 export interface ProductCore {

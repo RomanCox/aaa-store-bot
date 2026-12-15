@@ -65,7 +65,11 @@ export function replaceCatalogSource(source: PriceListType, items: IngestItem[])
       // Старый файл не содержит даты исходного предложения.
       if (!item.lastMarketPrice) {
         const previous = findBestCatalogOffer(item.offers, rates, false);
-        if (previous) item.lastMarketPrice = { priceUsd: Math.round(previous.priceUsd), observedAt: null };
+        if (previous) item.lastMarketPrice = {
+          priceUsd: Math.round(previous.priceUsd),
+          observedAt: null,
+          source: previous.offer.source,
+        };
       }
     }
     for (const item of items) affected.add(item.product.id);
@@ -76,7 +80,7 @@ export function replaceCatalogSource(source: PriceListType, items: IngestItem[])
     upsertCatalog(item.product.id, item.price, source, item.country);
   }
 
-  const observedAt = new Date().toISOString();
+  const observedAt = new Date(Date.now()).toISOString();
   for (const id of affected) {
     const item = catalog.get(id);
     if (!item) continue;
@@ -86,6 +90,7 @@ export function replaceCatalogSource(source: PriceListType, items: IngestItem[])
     item.lastMarketPrice = {
       priceUsd: Math.round(current.priceUsd),
       observedAt: imported ? observedAt : item.lastMarketPrice?.observedAt ?? null,
+      source: current.offer.source,
     };
   }
 }
