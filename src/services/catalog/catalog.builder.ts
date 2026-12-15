@@ -16,8 +16,8 @@ import { getNamedIphoneDeviceModel } from "../products/iphone.models";
 const LAST_MARKET_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MINSK_WEEKDAY = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Minsk", weekday: "short" });
 
-function getAppleTabletWarehouseKey(product: CachedProduct): string | undefined {
-  if (product.brand !== "Apple" || product.category.toLowerCase() !== "планшеты") return;
+function getAppleWarehouseKey(product: CachedProduct, category: string): string | undefined {
+  if (product.brand !== "Apple") return;
 
   const name = normalizeStorageInName(normalizeProductRegionCodes(product.name))
     .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, " ")
@@ -27,13 +27,13 @@ function getAppleTabletWarehouseKey(product: CachedProduct): string | undefined 
     .replace(/\bwi[\s-]*fi\b/g, "wifi")
     .replace(/\b(\d+)\s*(?:gb|гб)(?![\p{L}\p{N}])/gu, "$1")
     .replace(/\s+/g, " ");
-  return JSON.stringify([name, product.attributes?.sim, product.attributes?.activated === true]);
+  return JSON.stringify([category.toLowerCase(), name, product.attributes?.sim, product.attributes?.activated === true]);
 }
 
 export function getCatalogProducts(options?: {
   role?: UserRole | "retail";
   includeOffers?: boolean;
-  includeRegionalWarehouseTablets?: boolean;
+  includeRegionalWarehouseAppleProducts?: boolean;
 }): ProductForUI[] {
   const role = options?.role;
   const isNoMarkupRole =
@@ -52,6 +52,8 @@ export function getCatalogProducts(options?: {
   const catalogItems = getCatalog().flatMap(item => {
     const cached = getProductFromCacheById(item.productId);
     if (!cached) return [];
+    const namedModel = cached.brand === "Apple" ? getNamedIphoneDeviceModel(cached.name) : undefined;
+    const category = namedModel ? "Смартфоны" : cached.category;
     const offers = isSaturday
       ? item.offers.filter(offer => offer.source !== "Today there tomorrow here")
       : item.offers;
@@ -59,25 +61,24 @@ export function getCatalogProducts(options?: {
       item,
       cached,
       offers,
-      tabletKey: getAppleTabletWarehouseKey(cached),
+      category,
+      model: namedModel ?? cached.model,
+      appleKey: getAppleWarehouseKey(cached, category),
       marketOffer: findBestCatalogOffer(offers, rates, false),
       warehouseOffer: findBestCatalogOffer(offers, rates, true),
     }];
   });
-  const marketTablets = new Set<string>();
-  const warehouseTablets = new Set<string>();
-  for (const { tabletKey, marketOffer, warehouseOffer } of catalogItems) {
-    if (tabletKey === undefined) continue;
-    if (marketOffer) marketTablets.add(tabletKey);
-    if (warehouseOffer) warehouseTablets.add(tabletKey);
+  const marketAppleKeys = new Set<string>();
+  const warehouseAppleKeys = new Set<string>();
+  for (const { appleKey, marketOffer, warehouseOffer } of catalogItems) {
+    if (appleKey === undefined) continue;
+    if (marketOffer) marketAppleKeys.add(appleKey);
+    if (warehouseOffer) warehouseAppleKeys.add(appleKey);
   }
-  for (const { item, cached, offers, tabletKey, marketOffer, warehouseOffer } of catalogItems) {
+  for (const { item, cached, offers, category, model, appleKey, marketOffer, warehouseOffer } of catalogItems) {
     // Показываем складское наличие на карточке из прайса с её собственным регионом.
-    if (!options?.includeRegionalWarehouseTablets &&
-      !marketOffer && tabletKey !== undefined && marketTablets.has(tabletKey)) continue;
-    const namedModel = cached.brand === "Apple" ? getNamedIphoneDeviceModel(cached.name) : undefined;
-    const category = namedModel ? "Смартфоны" : cached.category;
-    const model = namedModel ?? cached.model;
+    if (!options?.includeRegionalWarehouseAppleProducts &&
+      !marketOffer && appleKey !== undefined && marketAppleKeys.has(appleKey)) continue;
     const selected = marketOffer ?? warehouseOffer;
     if (!selected) continue;
 
@@ -132,7 +133,7 @@ export function getCatalogProducts(options?: {
 
       ...(canSeeWarehouse(role) && {
         inWarehouse: offers.some(offer => offer.source === "warehouse") ||
-          (tabletKey !== undefined && warehouseTablets.has(tabletKey)),
+          (appleKey !== undefined && warehouseAppleKeys.has(appleKey)),
       }),
 
       ...(includeOffers && { offers }),

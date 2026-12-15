@@ -73,7 +73,7 @@ export function handleProductsApi(request: IncomingMessage, response: ServerResp
 
   const products = getCatalogProducts({
     role: "retail",
-    includeRegionalWarehouseTablets: true,
+    includeRegionalWarehouseAppleProducts: true,
   }).flatMap(item => {
     const cached = getProductFromCacheById(item.id);
     if (!cached || REQUIRED_FILTERS.some(key =>

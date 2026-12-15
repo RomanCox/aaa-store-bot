@@ -227,8 +227,8 @@ test("Instax camera matches its markup regardless of brand casing", () => {
 });
 
 test("Saturday in Minsk excludes the closed supplier from catalog prices and warehouse fallback", () => {
-  const warehouseOnly = { ...product, id: "warehouse-fallback" };
-  const supplierOnly = { ...product, id: "closed-supplier-only" };
+  const warehouseOnly = { ...product, id: "warehouse-fallback", name: "iPhone 17 256GB White" };
+  const supplierOnly = { ...product, id: "closed-supplier-only", name: "iPhone 17 256GB Blue" };
   for (const card of [warehouseOnly, supplierOnly]) products.setProductToCache(card.id, card);
   const row = { product, rawNameForMatch: product.rawNames[0], price: "280", isNew: false };
   const clock = mock.method(Date, "now", () => Date.parse("2026-12-11T20:59:59Z"));
@@ -1577,10 +1577,39 @@ test("regionless iPad mini stock marks both regional and regionless price list c
   }
 });
 
-test("cross-region stock matching excludes other devices and different iPad configurations", () => {
+test("Apple warehouse matching ignores region but keeps iPhone SIM and activation distinct", () => {
+  const stock = { ...product, id: "iphone-stock", name: product.name + " US" };
+  const sameSim = { ...product, name: product.name + " 🇯🇵" };
+  const otherSim = { ...product, id: "iphone-dual", attributes: { ...product.attributes, sim: "Dual SIM" } };
+  const active = { ...product, id: "iphone-active", attributes: { ...product.attributes, activated: true } };
+  for (const card of [stock, sameSim, otherSim, active]) products.setProductToCache(card.id, card);
+  catalog.upsertCatalog(stock.id, "220", "warehouse", "🇺🇸");
+  for (const card of [sameSim, otherSim, active]) catalog.upsertCatalog(card.id, "30000", "AAA-store", "🇯🇵");
+
+  assert.deepEqual(
+    getCatalogProducts({ role: "admin" }).map(({ id, price, inWarehouse }) => [id, price, inWarehouse]),
+    [[sameSim.id, "30000", true], [otherSim.id, "30000", false], [active.id, "30000", false]],
+  );
+});
+
+test("MacBook price list card shows warehouse availability across regions", () => {
+  const stock: CachedProduct = {
+    id: "mac-stock", brand: "Apple", category: "Ноутбуки", model: "MacBook Air 13 M5",
+    name: "MacBook Air 13 M5 24/512 Starlight", rawNames: ["MacBook Air 13 M5 24/512 Starlight"],
+  };
+  const market = { ...stock, id: "mac-eu", name: stock.name + " EU" };
+  for (const card of [stock, market]) products.setProductToCache(card.id, card);
+  catalog.upsertCatalog(stock.id, "850", "warehouse");
+  catalog.upsertCatalog(market.id, "900", "Today there tomorrow here", "🇪🇺");
+  assert.deepEqual(
+    getCatalogProducts({ role: "admin" }).map(({ id, price, country, inWarehouse }) => [id, price, country, inWarehouse]),
+    [[market.id, "900", "🇪🇺", true]],
+  );
+});
+
+test("cross-region stock matching excludes non-Apple devices and different iPad configurations", () => {
   for (const [brand, category, stockName, marketName] of [
     ["Samsung", "Планшеты", "Galaxy Tab S11 128", "Galaxy Tab S11 128"],
-    ["Apple", "Ноутбуки", "MacBook Air M5 512", "MacBook Air M5 512"],
     ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 256 Wi-Fi Pink"],
     ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 128 Cellular Pink"],
     ["Apple", "Планшеты", "iPad 11 2025 128 Wi-Fi Pink", "iPad 11 2025 128 Wi-Fi Blue"],
