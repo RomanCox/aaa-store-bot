@@ -400,45 +400,19 @@ export function replaceStorageInName(name: string): string {
 const VALID_STORAGES = new Set([64, 128, 256, 512, 1024, 2048, 3072, 4096]);
 
 export function normalizeStorageForCatalog(value: string): string {
-  const raw = value.trim();
-
-  // 1. Дробь (RAM/Storage) – берём последнее число
-  const slashPattern = /(\d+(?:\s*\/\s*\d+)+)(?:\s*(?:GB|Gb|TB|Tb))?/i;
-  const slashMatch = raw.match(slashPattern);
-  if (slashMatch) {
-    const parts = slashMatch[1].split('/').map(p => p.trim());
-    const lastPart = parts[parts.length - 1];
-    const num = parseInt(lastPart, 10);
-    if (!isNaN(num) && VALID_STORAGES.has(num)) return `${num} GB`;
+  // В цепочках 8/10/24/1TB пропускаем все числа перед следующим числом через /.
+  // Единицу читаем вместе с числом, чтобы не принять 64 GB RAM за диск при 64 GB/2 TB.
+  const capacity = /(?<!\d[.,])\b(\d{1,4})(?:\s*(GB|TB))?\b/gi;
+  let largest = 0;
+  for (const match of value.matchAll(capacity)) {
+    const tail = value.slice(match.index! + match[0].length);
+    if (/^\s*\/\s*\d|^[.,]\d/.test(tail)) continue;
+    const gb = Number(match[1]) * (match[2]?.toUpperCase() === "TB" ? 1024 : 1);
+    if (!VALID_STORAGES.has(gb)) continue;
+    if (/\/\s*$/.test(value.slice(0, match.index))) return `${gb} GB`;
+    largest = Math.max(largest, gb);
   }
-
-  // 2. Ищем все числа из допустимого набора, исключая те, которые являются частью модели (например, 17 в "iPhone 17")
-  // Ищем числа, которые окружены границами слова \b и не находятся перед словом "iPhone" без пробела?
-  // Простой способ: собрать все подходящие числа и выбрать максимальное (или последнее?).
-  const possibleNumbers: number[] = [];
-  for (const storage of VALID_STORAGES) {
-    const regex = new RegExp(`\\b${storage}\\b`, 'g');
-    let match;
-    while ((match = regex.exec(raw)) !== null) {
-      possibleNumbers.push(storage);
-    }
-  }
-  if (possibleNumbers.length) {
-    // Если несколько, взять максимальное (скорее всего, это объём памяти, а не модель)
-    const maxStorage = Math.max(...possibleNumbers);
-    return `${maxStorage} GB`;
-  }
-
-  // 3. Если число с GB/TB указано явно (например, 256GB)
-  const withUnitMatch = raw.match(/\b(\d{2,4})\s*(GB|Gb|TB|Tb)\b/i);
-  if (withUnitMatch) {
-    let num = parseInt(withUnitMatch[1], 10);
-    const unit = withUnitMatch[2].toUpperCase();
-    if (unit.startsWith('TB')) num *= 1024;
-    if (VALID_STORAGES.has(num)) return `${num} GB`;
-  }
-
-  return '';
+  return largest ? `${largest} GB` : "";
 }
 
 export function extractConnectivity(name: string): "WiFi" | "LTE" | undefined {

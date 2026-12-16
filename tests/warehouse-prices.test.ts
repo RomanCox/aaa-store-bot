@@ -1764,6 +1764,25 @@ test("regional supplier history prices regionless warehouse stock until Minsk mi
   assert.equal(getCatalogProductById(product.id, "retail")?.price, "630");
 });
 
+test("catalog storage reads TB and the drive in slash-separated specifications", () => {
+  const { normalizeStorageForCatalog: storage, normalizeStorageInName } =
+    loadTestModule("../src/utils") as typeof import("../src/utils");
+  for (const tb of [1, 2, 3, 4]) {
+    const gb = tb * 1024;
+    for (const size of [`${tb}TB`, `${tb} Tb`, `${tb}tb`, `${gb} GB`, String(gb)]) {
+      for (const prefix of ["iPad Air 13 M2 2024 ", "16/", "24 / ", "64GB / ", "8/10/24/"]) {
+        const name = prefix + size + " LTE Blue";
+        assert.equal(storage(name), `${gb} GB`, name);
+        assert.equal(storage(normalizeStorageInName(name)), `${gb} GB`, name);
+      }
+    }
+  }
+  for (const input of ["16/512", "8 GB / 512GB", "512 GB"]) assert.equal(storage(input), "512 GB");
+  for (const input of ["M2 2024", "16/8TB", "1.5TB", "1,2 TB", "A1TB", "1TBX"]) {
+    assert.equal(storage(input), "", input);
+  }
+});
+
 test("site SKU reproduces both regionless ID formats without an existing regionless card", () => {
   const { getSiteProducts } = loadTestModule("../src/services/catalog/catalog.export") as typeof import("../src/services/catalog/catalog.export");
   const { generateId } = loadTestModule("../src/services/products/productId") as typeof import("../src/services/products/productId");
